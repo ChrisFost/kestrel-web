@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kestrel">
+<meta name="theme-color" content="#14161c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>Kestrel</title>
+</head>
+<body>
+<!-- ============ library ============ -->
+<section id="library" class="view">
+  <header class="topbar">
+    <h1>Kestrel</h1>
+    <button id="btn-settings" class="icon-btn" aria-label="Settings">⚙︎</button>
+  </header>
+  <div id="install-hint" class="hint hidden">
+    To keep your games and saves safe, add Kestrel to your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>.
+  </div>
+  <div id="games" class="games"></div>
+  <div id="empty" class="empty hidden">
+    <p>No games yet.</p>
+    <p class="small">Tap <b>Add game</b> and pick your own .gb, .gbc, .gba or .zip file from Files.</p>
+  </div>
+  <div class="bottombar">
+    <label class="big-btn">
+      Add game
+      <input id="file-rom" type="file" hidden>
+    </label>
+  </div>
+</section>
+
+<!-- ============ player ============ -->
+<section id="player" class="view hidden">
+  <div id="screen-wrap">
+    <canvas id="screen" width="240" height="160"></canvas>
+    <div id="toast" class="toast hidden"></div>
+    <div id="link-badge" class="link-badge hidden">LINK</div>
+  </div>
+  <div id="pad" class="pad">
+    <div class="shoulders">
+      <div class="btn shoulder" data-key="512">L</div>
+      <button id="btn-menu" class="menu-btn" aria-label="Menu">☰</button>
+      <div class="btn shoulder" data-key="256">R</div>
+    </div>
+    <div class="main-controls">
+      <div id="dpad" class="dpad"><div class="dpad-h"></div><div class="dpad-v"></div></div>
+      <div class="face">
+        <div class="btn round b" data-key="2">B</div>
+        <div class="btn round a" data-key="1">A</div>
+      </div>
+    </div>
+    <div class="start-select">
+      <div class="btn pill" data-key="4">SELECT</div>
+      <div class="btn pill" data-key="8">START</div>
+    </div>
+    <div class="ff-row">
+      <div id="btn-ff" class="btn pill ff">FAST ⏩</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ dialogs ============ -->
+<div id="sheet-backdrop" class="backdrop hidden"></div>
+
+<div id="menu-sheet" class="sheet hidden">
+  <h2 id="menu-title">Menu</h2>
+  <button data-act="resume">Resume</button>
+  <div class="row">
+    <button data-act="state-save">Save state</button>
+    <button data-act="state-load">Load state</button>
+  </div>
+  <div class="row slots">Slot: <select id="state-slot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+  <button data-act="link">Link cable (trade / battle)…</button>
+  <button data-act="cheats">Cheats…</button>
+  <button data-act="sound">Sound: on</button>
+  <button data-act="export-save">Export save file</button>
+  <button data-act="reset">Restart game</button>
+  <button data-act="quit" class="danger-lite">Back to library</button>
+</div>
+
+<div id="game-sheet" class="sheet hidden">
+  <h2 id="game-sheet-title">Game</h2>
+  <button data-act="play">Play</button>
+  <button data-act="export-save">Export save file</button>
+  <button data-act="import-save">Import save file…</button>
+  <button data-act="rename">Rename</button>
+  <button data-act="delete" class="danger">Remove from library</button>
+  <button data-act="close">Close</button>
+  <input id="file-save" type="file" hidden>
+</div>
+
+<div id="link-sheet" class="sheet hidden">
+  <h2>Link cable</h2>
+  <p class="small">Connect with someone else's Kestrel (any network). Both players need the same game family, e.g. Red/Blue/Yellow, then walk to the Cable Club.</p>
+  <div id="link-status" class="status">Not connected</div>
+  <button data-act="host">Create a room</button>
+  <div class="row">
+    <input id="link-code" placeholder="Room code" autocapitalize="characters" autocomplete="off" maxlength="6">
+    <button data-act="join">Join</button>
+  </div>
+  <button data-act="disconnect">Disconnect</button>
+  <button data-act="close">Close</button>
+</div>
+
+<div id="cheat-sheet" class="sheet hidden">
+  <h2>Cheats</h2>
+  <p class="small">Import a cheat list (.cht) for this game, then tick the ones you want. Game Boy / Game Boy Color only for now.</p>
+  <input id="cheat-search" placeholder="Search cheats">
+  <div id="cheat-list" class="cheat-list"></div>
+  <div class="row">
+    <label class="btn-like">Import list…<input id="file-cht" type="file" hidden></label>
+    <button data-act="close">Done</button>
+  </div>
+</div>
+
+<div id="settings-sheet" class="sheet hidden">
+  <h2>Settings</h2>
+  <label class="field">Link relay address
+    <input id="set-relay" placeholder="wss://your-relay.example.workers.dev" autocomplete="off" autocapitalize="off">
+  </label>
+  <label class="field check"><input id="set-haptic" type="checkbox"> Button click sound</label>
+  <label class="field">GBA BIOS (optional, your own dump)
+    <span class="small" id="bios-status">Not set: the built-in replacement is used.</span>
+  </label>
+  <div class="row">
+    <label class="btn-like">Choose BIOS…<input id="file-bios" type="file" hidden></label>
+    <button data-act="clear-bios">Clear</button>
+  </div>
+  <div class="row">
+    <button data-act="backup">Back up all saves</button>
+  </div>
+  <p class="small" id="storage-info"></p>
+  <button data-act="close">Close</button>
+</div>
+
+<script src="config.js"></script>
+<script src="kestrel-core.js"></script>
+<script src="zip.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

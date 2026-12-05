@@ -1,0 +1,152 @@
+// Plain C interface between the Kestrel cores and the web app (JavaScript drives
+// rendering, audio, input, storage and networking).
+#include <emscripten/emscripten.h>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <string>
+#include <vector>
+#include "../src/gb/gb.h"
+#include "../src/gba/gba.h"
+
+namespace {
+
+// Link cable over the web: JS moves bytes between this queue and a WebSocket relay.
+struct WebLink : gb::LinkPort {
+    bool up = false, host = false;
+    std::deque<std::pair<uint8_t, uint8_t>> in;
+    std::vector<uint8_t> out;
+    bool connected() const override { return up; }
+    bool is_host() const override { return host; }
+    void send(uint8_t t, uint8_t b) override { out.push_back(t); out.push_back(b); }
+    void poll(gb::GameBoy& g) override {
+        while (!in.empty()) { auto m = in.front(); in.pop_front(); g.link_receive(m.first, m.second); }
+    }
+};
+
+std::unique_ptr<gb::GameBoy> g_gb;
+std::unique_ptr<gba::GBA> g_gba;
+WebLink g_link;
+std::vector<uint32_t> g_rgba;
+std::vector<uint8_t> g_buf, g_out;
+int g_system = 0; // 1 = GB/GBC, 2 = GBA
+
+}
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE uint8_t* k_alloc(int n) { g_buf.assign(n, 0); return g_buf.data(); }
+
+// system: 1 = GB/GBC, 2 = GBA. Data must be in the k_alloc buffer. bios_len > 0: optional GBA BIOS follows the ROM.
+EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
+    std::string err;
+    g_gb.reset(); g_gba.reset();
+    std::vector<uint8_t> rom(g_buf.begin(), g_buf.begin() + len);
+    if (system == 2) {
+        std::vector<uint8_t> bios;
+        if (bios_len == 0x4000) bios.assign(g_buf.begin() + len, g_buf.begin() + len + bios_len);
+        g_gba.reset(new gba::GBA());
+        g_gba->set_sample_rate(48000);
+        if (!g_gba->load(std::move(rom), bios.empty() ? nullptr : &bios, &err)) { g_gba.reset(); return 0; }
+        g_rgba.assign(gba::kWidth * gba::kHeight, 0);
+    } else {
+        g_gb.reset(new gb::GameBoy());
+        if (!g_gb->load(std::move(rom), gb::Model::Auto, &err)) { g_gb.reset(); return 0; }
+        g_gb->apu.set_sample_rate(48000);
+        g_gb->set_link(&g_link);
+        g_rgba.assign(gb::kWidth * gb::kHeight, 0);
+    }
+    g_system = system == 2 ? 2 : 1;
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE void k_set_rate(int hz) {
+    if (g_gba) g_gba->set_sample_rate(hz);
+    if (g_gb) g_gb->apu.set_sample_rate(hz);
+}
+
+EMSCRIPTEN_KEEPALIVE int k_width() { return g_system == 2 ? gba::kWidth : gb::kWidth; }
+EMSCRIPTEN_KEEPALIVE int k_height() { return g_system == 2 ? gba::kHeight : gb::kHeight; }
+EMSCRIPTEN_KEEPALIVE int k_is_cgb() { return g_gb && g_gb->cgb() ? 1 : 0; }
+
+EMSCRIPTEN_KEEPALIVE const char* k_title() {
+    static std::string t;
+    t = g_gba ? g_gba->title() : (g_gb ? g_gb->cart.title() : "");
+    return t.c_str();
+}
+
+// keys: GBA KEYINPUT bit order (A B Select Start Right Left Up Down R L)
+EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
+    if (g_gba) g_gba->set_keys((uint16_t)k);
+    if (g_gb) {
+        uint8_t m = 0;
+        if (k & 1) m |= gb::BtnA; if (k & 2) m |= gb::BtnB; if (k & 4) m |= gb::BtnSelect; if (k & 8) m |= gb::BtnStart;
+        if (k & 16) m |= gb::BtnRight; if (k & 32) m |= gb::BtnLeft; if (k & 64) m |= gb::BtnUp; if (k & 128) m |= gb::BtnDown;
+        g_gb->set_buttons(m);
+    }
+}
+
+EMSCRIPTEN_KEEPALIVE void k_run_frame() {
+    if (g_gba) g_gba->run_frame();
+    else if (g_gb) g_gb->run_frame();
+}
+
+// RGBA bytes for canvas ImageData
+EMSCRIPTEN_KEEPALIVE uint32_t* k_frame() {
+    const uint32_t* src = g_gba ? g_gba->frame() : (g_gb ? g_gb->frame() : nullptr);
+    if (!src) return g_rgba.data();
+    for (size_t i = 0; i < g_rgba.size(); i++) {
+        uint32_t c = src[i];
+        g_rgba[i] = 0xFF000000u | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+    }
+    return g_rgba.data();
+}
+
+static std::vector<int16_t>* audio_vec() { return g_gba ? &g_gba->samples() : (g_gb ? &g_gb->apu.samples() : nullptr); }
+EMSCRIPTEN_KEEPALIVE int16_t* k_audio() { auto v = audio_vec(); return v ? v->data() : nullptr; }
+EMSCRIPTEN_KEEPALIVE int k_audio_len() { auto v = audio_vec(); return v ? (int)v->size() : 0; }
+EMSCRIPTEN_KEEPALIVE void k_audio_clear() { auto v = audio_vec(); if (v) v->clear(); }
+
+// battery saves
+EMSCRIPTEN_KEEPALIVE int k_has_save() { return g_gba ? g_gba->has_save() : (g_gb ? g_gb->cart.has_battery() : 0); }
+EMSCRIPTEN_KEEPALIVE int k_save_dirty() { return g_gba ? g_gba->save_dirty : (g_gb ? g_gb->cart.ram_dirty : 0); }
+EMSCRIPTEN_KEEPALIVE uint8_t* k_save_get() {
+    g_out = g_gba ? g_gba->save_data() : (g_gb ? g_gb->cart.save_data() : std::vector<uint8_t>());
+    if (g_gba) g_gba->save_dirty = false; else if (g_gb) g_gb->cart.ram_dirty = false;
+    return g_out.data();
+}
+EMSCRIPTEN_KEEPALIVE int k_out_len() { return (int)g_out.size(); }
+EMSCRIPTEN_KEEPALIVE void k_save_set(int len) {
+    std::vector<uint8_t> d(g_buf.begin(), g_buf.begin() + len);
+    if (g_gba) { g_gba->load_save_data(d); g_gba->save_dirty = false; }
+    else if (g_gb) { g_gb->cart.load_save_data(d); g_gb->cart.ram_dirty = false; }
+}
+
+// save states
+EMSCRIPTEN_KEEPALIVE uint8_t* k_state_get() {
+    g_out = g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
+    return g_out.data();
+}
+EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
+    std::vector<uint8_t> d(g_buf.begin(), g_buf.begin() + len);
+    return g_gba ? g_gba->load_state(d) : (g_gb ? g_gb->load_state(d) : 0);
+}
+
+EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_gba ? g_gba->peek8((uint32_t)a) : (g_gb ? g_gb->peek((uint16_t)a) : 0); }
+
+EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
+
+// cheats (GB/GBC GameShark / Game Genie)
+EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { return g_gb ? g_gb->add_cheat_code(code) : 0; }
+EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); }
+
+// link cable (GB/GBC)
+EMSCRIPTEN_KEEPALIVE void k_link_state(int up, int host) {
+    bool was = g_link.up;
+    g_link.up = up; g_link.host = host;
+    if (!up) { g_link.in.clear(); g_link.out.clear(); if (was && g_gb) g_gb->link_disconnected(); }
+}
+EMSCRIPTEN_KEEPALIVE void k_link_in(int type, int b) { g_link.in.push_back({(uint8_t)type, (uint8_t)b}); }
+EMSCRIPTEN_KEEPALIVE uint8_t* k_link_out() { g_out = g_link.out; g_link.out.clear(); return g_out.data(); }
+
+}
