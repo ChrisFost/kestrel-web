@@ -8,6 +8,7 @@
 #include <vector>
 #include "../src/gb/gb.h"
 #include "../src/gba/gba.h"
+#include "../src/gb/name_typer.h"
 
 namespace {
 
@@ -30,6 +31,8 @@ WebLink g_link;
 std::vector<uint32_t> g_rgba;
 std::vector<uint8_t> g_buf, g_out;
 int g_system = 0; // 1 = GB/GBC, 2 = GBA
+gb::NameTyper g_typer;
+uint8_t g_gb_keys = 0;
 
 }
 
@@ -54,6 +57,7 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
         if (!g_gb->load(std::move(rom), gb::Model::Auto, &err)) { g_gb.reset(); return 0; }
         g_gb->apu.set_sample_rate(48000);
         g_gb->set_link(&g_link);
+        g_typer.configure(g_gb->cart.title());
         g_rgba.assign(gb::kWidth * gb::kHeight, 0);
     }
     g_system = system == 2 ? 2 : 1;
@@ -82,14 +86,20 @@ EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
         uint8_t m = 0;
         if (k & 1) m |= gb::BtnA; if (k & 2) m |= gb::BtnB; if (k & 4) m |= gb::BtnSelect; if (k & 8) m |= gb::BtnStart;
         if (k & 16) m |= gb::BtnRight; if (k & 32) m |= gb::BtnLeft; if (k & 64) m |= gb::BtnUp; if (k & 128) m |= gb::BtnDown;
-        g_gb->set_buttons(m);
+        g_gb_keys = m;
     }
 }
 
 EMSCRIPTEN_KEEPALIVE void k_run_frame() {
     if (g_gba) g_gba->run_frame();
-    else if (g_gb) g_gb->run_frame();
+    else if (g_gb) { g_gb->set_buttons(g_typer.busy() ? g_typer.tick(*g_gb) : g_gb_keys); g_gb->run_frame(); }
 }
+
+// Pokémon Gen 1 naming screen: type letters with a keyboard
+EMSCRIPTEN_KEEPALIVE int k_name_active() { return g_gb && g_typer.active(*g_gb) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE void k_name_type(int ch) { if (ch > 0 && ch < 128) g_typer.type((char)ch); }
+EMSCRIPTEN_KEEPALIVE void k_name_back() { g_typer.backspace(); }
+EMSCRIPTEN_KEEPALIVE void k_name_done() { g_typer.finish(); }
 
 // RGBA bytes for canvas ImageData
 EMSCRIPTEN_KEEPALIVE uint32_t* k_frame() {

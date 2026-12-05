@@ -101,3 +101,7 @@ input, select { font: inherit; color: var(--text); background: #11131a; border: 
 .cheat-list { display: flex; flex-direction: column; gap: 4px; max-height: 45vh; overflow-y: auto; }
 .cheat-list label { display: flex; gap: 10px; align-items: center; padding: 8px; background: #11131a; border-radius: 8px; font-size: 14px; }
 .cheat-list .cat { color: var(--dim); font-size: 12px; margin-left: auto; }
+
+.type-btn { position: absolute; top: calc(var(--safe-t) + 8px); right: 8px; background: var(--accent); color: #1a1209;
+  border: none; font-weight: 700; padding: 8px 14px; border-radius: 12px; pointer-events: auto; z-index: 3; }
+.type-input { position: absolute; left: -1000px; top: 0; width: 10px; height: 10px; opacity: 0; font-size: 16px; }

@@ -194,7 +194,13 @@ const Pad = {
     // keyboard
     const map = { ArrowRight: KEY.RIGHT, ArrowLeft: KEY.LEFT, ArrowUp: KEY.UP, ArrowDown: KEY.DOWN, x: KEY.A, z: KEY.B,
       a: KEY.L, s: KEY.R, Enter: KEY.START, Backspace: KEY.SELECT, Shift: KEY.SELECT };
-    window.addEventListener('keydown', (e) => { if (!Player.game) return; if (map[e.key]) { this.kbKeys |= map[e.key]; e.preventDefault(); } if (e.key === 'Tab') { this.ff = true; e.preventDefault(); } this.render(); });
+    window.addEventListener('keydown', (e) => { if (!Player.game) return;
+      if (Player.naming && !e.key.startsWith('Arrow') && e.key !== 'Enter') { // typing a name: keys are letters, not buttons
+        if (e.target.id === 'type-input' || e.ctrlKey || e.metaKey) return;
+        if (e.key.length === 1) { Core.m._k_name_type(e.key.charCodeAt(0)); e.preventDefault(); return; }
+        if (e.key === 'Backspace') { Core.m._k_name_back(); e.preventDefault(); return; }
+        return;
+      } if (map[e.key]) { this.kbKeys |= map[e.key]; e.preventDefault(); } if (e.key === 'Tab') { this.ff = true; e.preventDefault(); } this.render(); });
     window.addEventListener('keyup', (e) => { if (map[e.key]) this.kbKeys &= ~map[e.key]; if (e.key === 'Tab') this.ff = false; this.render(); });
     // gamepads
     window.addEventListener('gamepadconnected', () => toast('Controller connected'));
@@ -345,7 +351,7 @@ const Cheats = {
 // ------------------------------------------------------------------ player
 const Player = {
   game: null, running: false, raf: 0, last: 0, acc: 0, ctx2d: null, img: null, w: 160, h: 144,
-  saveTimer: 0, slot: 1,
+  saveTimer: 0, slot: 1, naming: false, nameTick: 0,
   async start(game) {
     await Audio.init();
     await loadCore();
@@ -412,6 +418,10 @@ const Player = {
           if (!ff) { const p = Core.m._k_audio() >> 1; Audio.push(Core.m.HEAP16.subarray(p, p + len)); }
           Core.m._k_audio_clear();
         }
+        if (++this.nameTick % 10 === 0) {
+          const n = !!Core.m._k_name_active();
+          if (n !== this.naming) { this.naming = n; $('#btn-type').classList.toggle('hidden', !n); if (!n) $('#type-input').blur(); }
+        }
         const fp = Core.m._k_frame();
         this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
         this.ctx2d.putImageData(this.img, 0, 0);
@@ -453,6 +463,18 @@ document.addEventListener('visibilitychange', () => {
   else if (Player.game && $('#menu-sheet').classList.contains('hidden') && $('#link-sheet').classList.contains('hidden') && $('#cheat-sheet').classList.contains('hidden')) Player.resume();
 });
 window.addEventListener('pagehide', () => Player.flushSave());
+
+// typing names on the phone keyboard
+$('#btn-type').addEventListener('click', () => { const i = $('#type-input'); i.value = ''; i.focus(); });
+$('#btn-type').addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+$('#type-input').addEventListener('beforeinput', (e) => {
+  if (!Core) return;
+  if (e.inputType === 'deleteContentBackward') Core.m._k_name_back();
+  else if (e.inputType === 'insertLineBreak') { Core.m._k_name_done(); e.target.blur(); }
+  else if (e.data) for (const ch of e.data) Core.m._k_name_type(ch.charCodeAt(0));
+  e.preventDefault();
+});
+$('#type-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { Core.m._k_name_done(); e.target.blur(); e.preventDefault(); } });
 
 // ------------------------------------------------------------------ library
 const Library = {
