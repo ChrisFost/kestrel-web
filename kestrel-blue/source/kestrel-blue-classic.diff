@@ -1,0 +1,13 @@
+diff --git a/engine/items/item_effects.asm b/engine/items/item_effects.asm
+index b6887b80..14918f97 100644
+--- a/engine/items/item_effects.asm
++++ b/engine/items/item_effects.asm
+@@ -299,6 +299,8 @@ ItemUseBall:
+ 	jr z, .skip1
+ 	cp SAFARI_BALL
+ 	jr z, .skip1
++	cp ULTRA_BALL ; Kestrel fix: Ultra Ball gets the same HP bonus as Great Ball (was worse than Great in many cases)
++	jr z, .skip1
+ ;;;;;;;;;;;
+ 	ld b, 12
+ .skip1

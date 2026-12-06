@@ -1,0 +1,17 @@
+Kestrel Blue physical/special split (built on PureRGB 2.7.8 source)
+
+- Both ROMs use the same save file (one .sav). Pick split ON or OFF by which icon you launch.
+- Code layout is identical between the two builds, so switching back and forth is safe.
+- With the split ON, each damaging move has its own category (Gen 4+ style). Gen 1 still has one
+  SPECIAL stat, so special moves use SPECIAL vs SPECIAL (and Light Screen), physical moves use
+  ATTACK vs DEFENSE (and Reflect). PureRGB's "dynamic Ghost" rule is replaced by the per-move table.
+- Special moves: Gust, Whirlwind (PureRGB attack), Roar (PureRGB attack), SonicBoom, Acid, Ember,
+  Flamethrower, Water Gun, Hydro Pump, Surf, Ice Beam, Blizzard, Psybeam, BubbleBeam, Aurora Beam,
+  Hyper Beam, Absorb, Mega Drain, SolarBeam, Petal Dance, Dragon Rage, Fire Spin, ThunderShock,
+  Thunderbolt, Thunder, Confusion, Psychic, Night Shade, Smog, Sludge, Fire Blast, Swift,
+  Firewall (Kinesis), Dream Eater, Poison Gas (PureRGB attack), Bubble, Flash (PureRGB attack),
+  Psywave, Tri Attack.
+  Everything else that deals damage is physical (e.g. Fire/Ice/ThunderPunch, Waterfall, Crabhammer,
+  Razor Leaf, Vine Whip, Heat Rush, Filthy Slam, Dust Claw, Siphon Snag, Lick, Barrage, Bite).
+- The Movedex shows the split category when the split is ON.
+- PureRGB's author balanced the game without a split; expect some moves to feel stronger/weaker.

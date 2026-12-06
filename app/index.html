@@ -34,6 +34,7 @@
       Add game
       <input id="file-rom" type="file" hidden>
     </label>
+    <button id="btn-kblue" class="big-btn alt">Make Kestrel Blue</button>
   </div>
 </section>
 
@@ -154,6 +155,26 @@
   <button data-act="close">Close</button>
 </div>
 
+<div id="kblue-sheet" class="sheet hidden">
+  <h2>Make Kestrel Blue from your game</h2>
+  <p class="small">Kestrel Blue is PureBlue 2.7.8 (the PureRGB hack by Vortyne) plus Kestrel's physical/special split and an Ultra Ball fix.
+    Everything happens on this device. Your game file is never uploaded.</p>
+  <div class="kb-step"><b>1.</b> Pick your own <b>Pokémon Blue</b> (.gb, USA/Europe) or the official <b>PureBlue 2.7.8</b> (.gbc).
+    <label class="btn-like">Choose game file…<input id="kb-rom" type="file" hidden></label>
+    <div id="kb-rom-st" class="small"></div></div>
+  <div id="kb-bps-step" class="kb-step hidden"><b>2.</b> Pokémon Blue needs the official PureBlue patch first.
+    Download <b>Pokemon_PureBlue_v2.7.8.bps</b> from the <a id="kb-rel" target="_blank" rel="noopener">PureRGB 2.7.8 release</a>, then pick it here.
+    <label class="btn-like">Choose PureBlue patch…<input id="kb-bps" type="file" hidden></label>
+    <div id="kb-bps-st" class="small"></div></div>
+  <div class="kb-step"><b>Which version?</b>
+    <label class="field check"><input type="radio" name="kb-kind" value="split" checked> Kestrel Blue (physical/special split + Ultra Ball fix)</label>
+    <label class="field check"><input type="radio" name="kb-kind" value="classic"> Kestrel Blue Classic (no split, Ultra Ball fix only)</label>
+    <label class="field check"><input type="radio" name="kb-kind" value="pure"> Plain PureBlue 2.7.8 (official, no Kestrel changes)</label></div>
+  <div id="kb-st" class="small"></div>
+  <button id="kb-go" class="primary" disabled>Make it and add to my games</button>
+  <button data-act="close">Close</button>
+</div>
+
 <div id="settings-sheet" class="sheet hidden">
   <h2>Settings</h2>
   <label class="field">Link relay address
@@ -177,6 +198,7 @@
 <script src="config.js"></script>
 <script src="kestrel-core.js"></script>
 <script src="zip.js"></script>
+<script src="patches/kestrelblue.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

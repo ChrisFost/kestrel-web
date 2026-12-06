@@ -740,12 +740,15 @@ const Library = {
   async add(file) {
     let name = file.name, buf = await file.arrayBuffer();
     if (/\.zip$/i.test(name)) { const r = await unzipFirstRom(buf); name = r.name; buf = r.data; }
+    return this.addBytes(name, buf);
+  },
+  async addBytes(name, buf, display) {
     const u8 = new Uint8Array(buf);
     const system = detectSystem(name, u8);
     if (!system) { alert('That does not look like a Game Boy or Game Boy Advance game file.'); return; }
     const id = await sha1hex(buf);
     const existing = await DB.get('games', id);
-    const g = existing || { id, name: niceName(name) || romTitle(system, u8), system, size: u8.length, added: Date.now(), played: 0 };
+    const g = existing || { id, name: display || niceName(name) || romTitle(system, u8), system, size: u8.length, added: Date.now(), played: 0 };
     g.romKey = system === 'gba' ? romTitle(system, u8) : gbRomKey(u8);
     await DB.put('roms', buf, id);
     await DB.put('games', g);
@@ -762,6 +765,43 @@ async function exportSave(g) {
   if (!s) { alert('No save for this game yet.'); return; }
   await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (prof.key ? ' - ' + prof.name : '') + '.sav');
 }
+
+// ------------------------------------------------------------------ Kestrel Blue builder (your ROM stays on this device)
+const KB = { rom: null, bps: null, what: null,
+  async readFile(f) { let name = f.name, buf = await f.arrayBuffer(); if (/\.zip$/i.test(name)) { const r = await unzipFirstRom(buf); buf = r.data; } return new Uint8Array(buf); },
+  refresh() {
+    $('#kb-bps-step').classList.toggle('hidden', this.what !== 'blue');
+    $('#kb-go').disabled = !(this.what === 'pure' || (this.what === 'blue' && this.bps));
+  },
+};
+$('#btn-kblue').addEventListener('click', () => { $('#kb-rel').href = KestrelBlue.RELEASE; $('#kb-st').textContent = ''; KB.refresh(); openSheet('#kblue-sheet'); });
+$('#kb-rom').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    KB.rom = await KB.readFile(f); KB.what = await KestrelBlue.identify(KB.rom);
+    $('#kb-rom-st').textContent = KB.what === 'blue' ? '✓ Pokémon Blue found.' : KB.what === 'pure' ? '✓ PureBlue 2.7.8 found.' :
+      KB.what === 'kestrel' ? 'This is already Kestrel Blue. Add it with Add game.' : '✗ Not Pokémon Blue (USA/Europe) or PureBlue 2.7.8.';
+    if (KB.what !== 'blue' && KB.what !== 'pure') KB.what = null;
+  } catch (err) { $('#kb-rom-st').textContent = '✗ ' + (err.message || err); KB.what = null; }
+  KB.refresh();
+});
+$('#kb-bps').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  KB.bps = new Uint8Array(await f.arrayBuffer());
+  try { KestrelBlue.bps(KB.rom, KB.bps); $('#kb-bps-st').textContent = '✓ Patch fits your game.'; }
+  catch (err) { KB.bps = null; $('#kb-bps-st').textContent = '✗ ' + (err.message || err); }
+  KB.refresh();
+});
+$('#kb-go').addEventListener('click', async () => {
+  const kind = (document.querySelector('input[name=kb-kind]:checked') || {}).value || 'split';
+  $('#kb-st').textContent = 'Working…';
+  try {
+    const r = await KestrelBlue.build(KB.rom, kind, KB.bps);
+    await Library.addBytes(r.file, r.rom.buffer.slice(r.rom.byteOffset, r.rom.byteOffset + r.rom.byteLength), r.name);
+    $('#kb-st').textContent = '✓ ' + r.name + ' added to your games.';
+  } catch (err) { $('#kb-st').textContent = '✗ ' + (err.message === 'need-bps' ? 'Pick the PureBlue 2.7.8 patch first.' : (err.message || err)); }
+});
+$('#kblue-sheet').addEventListener('click', (e) => { if (e.target.dataset && e.target.dataset.act === 'close') closeSheets(); });
 
 $('#file-rom').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';

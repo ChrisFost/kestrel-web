@@ -1177,7 +1177,7 @@ std::string Assist::editor_data_json() const {
     for (int i = 1; i < 256; i++) { if (!kItems[i] || !*kItems[i]) continue; o += (first ? "" : ",") + fmt("\"%d\":\"", i) + up(kItems[i]) + "\""; first = false; }
     o += "},\"types\":{"; first = true;
     for (int i = 0; i < 32; i++) { if (!kTypes[i] || !*kTypes[i]) continue; o += (first ? "" : ",") + fmt("\"%d\":\"", i) + up(kTypes[i]) + "\""; first = false; }
-    o += "},\"game\":\"" + jesc(std::string(variant_ == 1 ? "PureBlue (split)" : "PureBlue")) + "\"}";
+    o += "},\"game\":\"" + jesc(std::string(variant_ == 1 ? "Kestrel Blue" : "PureBlue")) + "\"}";
     return o;
 }
 
