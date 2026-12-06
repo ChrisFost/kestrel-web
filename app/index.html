@@ -119,10 +119,15 @@
 <div id="link-sheet" class="sheet hidden">
   <h2>Link cable</h2>
   <p class="small">Connect with someone else's Kestrel (any network). Both players need the same game family, e.g. Red/Blue/Yellow, then walk to the Cable Club.</p>
+  <ol class="small steps">
+    <li>Player 1 taps <b>Create a room</b>. Kestrel shows a 4-letter code, e.g. <b>K7QM</b>.</li>
+    <li>Player 2 types those 4 letters in the box below and taps <b>Join</b>.</li>
+    <li>Both: talk to the Cable Club lady (upstairs in any Pokémon Center). Keep Kestrel open on both phones.</li>
+  </ol>
   <div id="link-status" class="status">Not connected</div>
   <button data-act="host">Create a room</button>
   <div class="row">
-    <input id="link-code" placeholder="Room code" autocapitalize="characters" autocomplete="off" maxlength="6">
+    <input id="link-code" placeholder="4-letter code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="8">
     <button data-act="join">Join</button>
   </div>
   <button data-act="disconnect">Disconnect</button>

@@ -226,6 +226,7 @@ const Pad = {
     const map = { ArrowRight: KEY.RIGHT, ArrowLeft: KEY.LEFT, ArrowUp: KEY.UP, ArrowDown: KEY.DOWN, x: KEY.A, z: KEY.B,
       a: KEY.L, s: KEY.R, Enter: KEY.START, Backspace: KEY.SELECT, Shift: KEY.SELECT };
     window.addEventListener('keydown', (e) => { if (!Player.game) return;
+      if (e.target && e.target.id !== 'type-input' && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return; // text fields keep their own keys
       if (Player.naming && !e.key.startsWith('Arrow') && e.key !== 'Enter') { // typing a name: keys are letters, not buttons
         if (e.target.id === 'type-input' || e.ctrlKey || e.metaKey) return;
         if (e.key.length === 1) { Core.m._k_name_type(e.key.charCodeAt(0)); e.preventDefault(); return; }
@@ -276,30 +277,48 @@ const Link = {
   async relayUrl() { return (await setting('relay', '')) || ''; },
   async connect(host, code) {
     this.close();
-    let base = await this.relayUrl();
+    if (!code) code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+    code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 3) { this.status('Type the 4-letter room code from the other phone.'); return; }
+    this.want = { host, code, tries: 0 };
+    this.open();
+  },
+  async open() {
+    const w = this.want; if (!w) return;
+    let base = await this.relayUrl() || window.KESTREL_RELAY || '';
     if (!base) { this.status('Set the link relay address in Settings first.'); return; }
     base = base.replace(/\/+$/, '');
-    if (!code) code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
-    code = code.toUpperCase().trim();
-    this.code = code; this.host = host;
+    const { host, code } = w;
+    this.code = code; this.host = host; this.lastErr = '';
     const ws = new WebSocket(`${base}/room/${encodeURIComponent(code)}?role=${host ? 'host' : 'join'}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
-    this.status(host ? `Room ${code}: waiting for your partner to join…` : `Joining room ${code}…`);
+    this.status(host ? `Your room code is ${code}. Tell the other player to type ${code} and tap Join. Keep Kestrel open while you wait.` : `Joining room ${code}…`);
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
         let msg; try { msg = JSON.parse(e.data); } catch { return; }
-        if (msg.type === 'peer' && msg.state === 'joined') { this.setUp(true); }
-        else if (msg.type === 'peer' && msg.state === 'left') { this.setUp(false); this.status(`Room ${code}: partner left. Waiting…`); }
-        else if (msg.type === 'error') { this.status(msg.message || 'Relay error'); }
+        if (msg.type === 'peer' && msg.state === 'joined') { if (this.want) this.want.tries = 0; this.setUp(true); }
+        else if (msg.type === 'peer' && msg.state === 'left') { this.setUp(false); this.status(host ? `Room ${code}: partner left. Waiting for them to join again…` : `Room ${code}: the other player left.`); }
+        else if (msg.type === 'error') { this.lastErr = msg.message || 'Relay error'; this.status(this.lastErr); }
         return;
       }
       const u8 = new Uint8Array(e.data);
       if (!Core) return;
       for (let i = 0; i + 1 < u8.length; i += 2) Core.m._k_link_in(u8[i], u8[i + 1]);
     };
-    ws.onclose = () => { if (this.ws === ws) { this.setUp(false); this.ws = null; this.status('Disconnected'); } };
-    ws.onerror = () => this.status('Could not reach the relay.');
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.setUp(false); this.ws = null;
+      const w2 = this.want;
+      if (!w2) { this.status('Disconnected'); return; }
+      // iPhone drops the connection when Kestrel goes to the background: the host keeps its room by
+      // reconnecting, and a joiner retries for a while in case the host is reconnecting too.
+      if (w2.tries++ < (host ? 30 : 8)) {
+        this.status(host ? `Reconnecting room ${code}…` : (this.lastErr ? this.lastErr + ' Trying again…' : `Joining room ${code}… (retrying)`));
+        if (!document.hidden) this.retry = setTimeout(() => this.open(), 2000);
+      } else { this.want = null; this.status((this.lastErr || 'Disconnected.') + ' Tap ' + (host ? 'Create a room' : 'Join') + ' to try again.'); }
+    };
+    ws.onerror = () => {};
   },
   setUp(up) {
     this.up = up;
@@ -312,7 +331,7 @@ const Link = {
     const p = Core.m._k_link_out(), n = Core.m._k_out_len();
     if (n && this.up && this.ws.readyState === 1) this.ws.send(Core.m.HEAPU8.slice(p, p + n));
   },
-  close() { if (this.ws) { const w = this.ws; this.ws = null; w.close(); } this.setUp(false); },
+  close() { this.want = null; clearTimeout(this.retry); if (this.ws) { const w = this.ws; this.ws = null; w.close(); } this.setUp(false); },
 };
 
 // ------------------------------------------------------------------ cheats (GB/GBC)
@@ -527,6 +546,8 @@ document.addEventListener('visibilitychange', () => {
   else if (Player.game && document.querySelectorAll('.sheet:not(.hidden)').length === 0) Player.resume();
 });
 window.addEventListener('pagehide', () => Player.flushSave());
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Link.want && !Link.ws) Link.open(); });
 
 // typing names on the phone keyboard
 $('#btn-type').addEventListener('click', () => { const i = $('#type-input'); i.value = ''; i.focus(); });
@@ -921,7 +942,7 @@ $('#menu-sheet').addEventListener('click', async (e) => {
   else if (act === 'share') { await shareSite(); }
   else if (act === 'state-save') { await Player.saveState(); closeSheets(); Player.resume(); }
   else if (act === 'state-load') { await Player.loadState(); closeSheets(); Player.resume(); }
-  else if (act === 'link') { openSheet('#link-sheet'); if (!Link.ws) Link.status((await Link.relayUrl()) ? 'Not connected' : 'Set the link relay address in Settings first.'); }
+  else if (act === 'link') { openSheet('#link-sheet'); if (!Link.ws) Link.status((await Link.relayUrl()) || window.KESTREL_RELAY ? 'Not connected' : 'Set the link relay address in Settings first.'); }
   else if (act === 'cheats') { Cheats.render(); openSheet('#cheat-sheet'); }
   else if (act === 'guide') { await Assist.toggleGuide(); e.target.textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); }
   else if (act === 'panels') Assist.open();
