@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v32 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v33 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -429,7 +429,8 @@ const Link = {
     const b = $('#link-badge'); const inRoom = !!this.want;
     b.classList.toggle('hidden', !this.up && !inRoom);
     b.classList.toggle('wait', !this.up && inRoom);
-    b.textContent = this.up ? `LINKED ${this.code} ↑${this.tx || 0} ↓${this.rx || 0}` : 'WAITING ' + (this.code || '');
+    b.textContent = this.up ? `LINKED ${this.code}` : 'WAITING ' + (this.code || '');
+    b.title = this.up ? `sent ${this.tx || 0} · received ${this.rx || 0}` : ''; // byte counts kept for troubleshooting (long-press/hover)
   },
   pump() {
     if (!this.ws || !Core) return;
