@@ -41,6 +41,19 @@
   .hidden { display:none !important; } .ok { color:var(--ok); }
   .stats { display:block; overflow-x:auto; }
   .stats input[type=number] { width:64px; }
+  .pickbtn { min-width:220px; text-align:left; display:flex; justify-content:space-between; gap:8px; }
+  .pickbtn::after { content:'\25BE'; color:var(--dim); }
+  #pick { width:min(560px, 96vw); padding:12px; }
+  #pq { width:100%; font-size:16px; padding:10px; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:8px 0; }
+  .chips button { white-space:nowrap; border-radius:14px; padding:4px 10px; font-size:13px; }
+  .chips button.on { background:var(--acc); border-color:var(--acc); color:white; }
+  .plist { max-height:58vh; overflow:auto; display:flex; flex-direction:column; gap:3px; }
+  .plist button { text-align:left; padding:9px 10px; display:flex; flex-direction:column; gap:2px; }
+  .plist button.cur { border-color:var(--acc); }
+  .plist small { color:var(--dim); font-size:12px; }
+  .legend { background:#272c3d; border:1px solid #6b5bff; border-radius:8px; padding:8px 10px; margin:8px 0; }
+  .legend .tag { color:#c7b8ff; font-weight:600; }
 </style>
 </head>
 <body>
@@ -56,6 +69,9 @@
 <main id="main"><div class="panel">Loading the game...</div></main>
 
 <dialog id="dlg"><div id="dlgbody"></div></dialog>
+<dialog id="pick"><input id="pq" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="chips" id="pchips"></div><div class="plist" id="plist"></div>
+  <div class="row" style="margin-top:8px"><button onclick="$('#pick').close()">Cancel</button><span class="dim" id="pcount"></span></div></dialog>
 
 <script src="gen1layout.js"></script>
 <script src="gen1save.js"></script>
@@ -68,8 +84,8 @@ const BADGES = ['Boulder','Cascade','Thunder','Rainbow','Soul','Marsh','Volcano'
 const KEYS = ['hp','atk','def','spd','spc'];
 
 function expFor(g, n) { const [a,b,c,d,e] = GROWTH[g]; return Math.max(0, Math.floor(a*n**3/b) + c*n*n + d*n - e); }
-function calcStats(sp, lv, dv, se) {
-  const base = D.species[sp].stats;
+function calcStats(sp, lv, dv, se, L) {
+  const base = L ? L.gen1_base : D.species[sp].stats;
   const hpdv = ((dv.atk&1)<<3)|((dv.def&1)<<2)|((dv.spd&1)<<1)|(dv.spc&1);
   const dvs = [hpdv, dv.atk, dv.def, dv.spd, dv.spc];
   return KEYS.map((k,i) => {
@@ -78,6 +94,50 @@ function calcStats(sp, lv, dv, se) {
     return Math.min(999, v);
   });
 }
+const typeName = id => (D.types && D.types[id]) || '?';
+const cap = s => String(s).charAt(0) + String(s).slice(1).toLowerCase();
+const legendOf = m => Gen1Save.legendOf(m);
+// Search picker (replaces the long native lists): type a name, number or type.
+let PK = null;
+function speciesItems() {
+  const arr = Object.entries(D.species).sort((a,b) => (a[1].dex - b[1].dex) || (a[0]-b[0]));
+  const items = arr.map(([id,s]) => { const t = [...new Set(s.types)].map(typeName);
+    return {v: +id, label: `#${String(s.dex).padStart(3,'0')} ${s.name}`, sub: t.join(' / '), group: 'gen1',
+      key: `${s.dex} ${String(s.dex).padStart(3,'0')} ${s.name} ${t.join(' ')}`.toLowerCase()}; });
+  for (const L of Gen1Save.Pack.list) items.push({v: 'L:' + L.id, label: `${L.name}`, group: 'pack',
+    sub: `${cap(L.class === 'mythical' ? 'Mythical' : 'Legendary')} · Gen ${L.gen} · ${L.gen1_types.join(' / ')} · looks like ${L.looks_like}`,
+    key: `${L.name} ${L.display} ${L.natdex} gen${L.gen} gen ${L.gen} ${L.types.join(' ')} ${L.gen1_types.join(' ')} legendary ${L.class} ${L.looks_like}`.toLowerCase()});
+  return items;
+}
+function moveItems() {
+  return Object.entries(D.moves).sort((a,b) => a[1].name.localeCompare(b[1].name)).map(([id,m]) => {
+    const t = m.type.replace('_TYPE',''), acc = m.acc ? Math.round(m.acc * 100 / 255) + '%' : '-';
+    return {v: +id, label: m.name, group: t, sub: `${cap(t)} · power ${m.power || '-'} · acc ${acc} · ${m.pp} PP`, key: `${m.name} ${t}`.toLowerCase()};
+  });
+}
+function openPicker(kind, cur, onPick) {
+  const items = kind === 'species' ? speciesItems() : [{v: 0, label: '- (no move)', sub: 'Empty slot', group: '', key: 'none empty'}, ...moveItems()];
+  const chips = kind === 'species' ? [['', 'All'], ['gen1', 'Gen 1'], ['pack', 'Legendary pack']]
+    : [['', 'All types'], ...[...new Set(items.slice(1).map(i => i.group))].sort().map(t => [t, cap(t)])];
+  PK = {items, chips, chip: (kind === 'species' && String(cur).startsWith('L:')) ? 'pack' : '', cur: String(cur), onPick};
+  $('#pq').value = ''; $('#pq').placeholder = kind === 'species' ? 'Search name, number or type (e.g. lugia, 150, fire)' : 'Search move name or type (e.g. thunder, ice)';
+  drawPicker(); $('#pick').showModal();
+  if (!matchMedia('(pointer: coarse)').matches) $('#pq').focus();
+}
+function drawPicker() {
+  const q = $('#pq').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  $('#pchips').innerHTML = PK.chips.map(([k,n]) => `<button class="${PK.chip===k?'on':''}" onclick="PK.chip='${k}';drawPicker()">${esc(n)}</button>`).join('');
+  const list = PK.items.filter(i => (!PK.chip || i.group === PK.chip || i.v === 0 && !PK.chip) && q.every(w => i.key.includes(w)));
+  $('#plist').innerHTML = list.map((i, n) => `<button class="${String(i.v)===PK.cur?'cur':''}" onclick="pickItem(${n})"><span>${esc(i.label)}</span><small>${esc(i.sub)}</small></button>`).join('') || '<p class="dim">Nothing matches.</p>';
+  $('#pcount').textContent = list.length + ' shown'; PK.shown = list;
+}
+function pickItem(n) { const i = PK.shown[n]; $('#pick').close(); PK.onPick(i.v); }
+document.addEventListener('DOMContentLoaded', () => {
+  $('#pq').addEventListener('input', drawPicker);
+  $('#pq').addEventListener('keydown', e => { if (e.key === 'Enter' && PK && PK.shown && PK.shown.length) { e.preventDefault(); pickItem(0); } });
+});
+function speciesLabel(m) { const L = legendOf(m); if (L) return L.name; const s = D.species[m.species]; return s ? `#${String(s.dex).padStart(3,'0')} ${s.name}` : '???'; }
+function moveLabel(id) { const m = D.moves[id]; return m ? `${m.name} (${cap(m.type.replace('_TYPE',''))} ${m.power||'-'})` : '-'; }
 function speciesOptions(sel) {
   const arr = Object.entries(D.species).sort((a,b) => (a[1].dex - b[1].dex) || (a[0]-b[0]));
   return arr.map(([id,s]) => `<option value="${id}" ${+id===+sel?'selected':''}>#${String(s.dex).padStart(3,'0')} ${esc(s.name)}</option>`).join('');
@@ -101,7 +161,7 @@ const Backend = (window.parent !== window && window.parent.KestrelEditorBackend)
 };
 let SAVE = null;
 async function init() {
-  try { D = await Backend.data(); } catch (e) { return status('Kestrel is not running this game any more. Close this tab.', 'warn'); }
+  try { D = await Backend.data(); Gen1Save.initPack(D); } catch (e) { return status('Kestrel is not running this game any more. Close this tab.', 'warn'); }
   if (!D || !D.species) return status('The editor works with Pokémon Red/Blue/PureRGB games only.', 'warn');
   $('#gamename').textContent = D.game ? '· ' + D.game : '';
   if (Backend.close) $('#btn-close').classList.remove('hidden');
@@ -147,13 +207,15 @@ function render() {
       <p class="dim">Names use the game's character set (A-Z, a-z, digits, a few symbols), max 7 letters.</p></div>`;
   } else if (TAB === 'party') {
     m.innerHTML = `<div class="panel"><div class="row"><b>Party (${S.party.length}/6)</b>
-      <button onclick="addMon('party')" ${S.party.length>=6?'disabled':''}>+ Add Pokémon</button></div>
+      <button onclick="addMon('party')" ${S.party.length>=6?'disabled':''}>+ Add Pokémon</button>
+      <button onclick="addLegend('party')" ${S.party.length>=6?'disabled':''}>+ Add legendary</button></div>
       <div class="grid">${S.party.map((p,i) => monCard(p,'party',i)).join('')}</div></div>`;
   } else if (TAB === 'boxes') {
     const box = S.boxes[BOX];
     m.innerHTML = `<div class="panel"><div class="row">
       <select onchange="BOX=+this.value;render()">${S.boxes.map((b,i) => `<option value="${i}" ${i===BOX?'selected':''}>Box ${i+1} (${b.length}/20)${i===S.current_box?' - current':''}</option>`).join('')}</select>
-      <button onclick="addMon('box')" ${box.length>=20?'disabled':''}>+ Add Pokémon</button></div>
+      <button onclick="addMon('box')" ${box.length>=20?'disabled':''}>+ Add Pokémon</button>
+      <button onclick="addLegend('box')" ${box.length>=20?'disabled':''}>+ Add legendary</button></div>
       <div class="grid">${box.map((p,i) => monCard(p,'box',i)).join('')}</div></div>`;
   } else if (TAB === 'bag' || TAB === 'pc') {
     const key = TAB === 'bag' ? 'bag' : 'pc_items', cap = TAB === 'bag' ? Gen1Save.OFF.bag_capacity : Gen1Save.OFF.pc_capacity;
@@ -178,7 +240,7 @@ function render() {
 function tog(k, n, on) { const s = new Set(S[k]); on ? s.add(n) : s.delete(n); if (k==='dex_owned' && on) { const t = new Set(S.dex_seen); t.add(n); S.dex_seen=[...t]; } S[k] = [...s]; }
 function listOf(where) { return where === 'party' ? S.party : S.boxes[BOX]; }
 function monCard(p, where, i) {
-  const sp = D.species[p.species]; const name = sp ? sp.name : '???';
+  const sp = D.species[p.species], L = legendOf(p); const name = L ? `${L.name} (legendary pack)` : sp ? sp.name : '???';
   const dv = p.dvs, mv = p.moves.filter(x=>x).map(x => D.moves[x] ? D.moves[x].name : '?').join(', ');
   return `<div class="mon" onclick="editMon('${where}',${i})"><b>${esc(p.nick)}</b> <span class="dim">${esc(name)} Lv${p.level}</span><br>
     <span class="dim">DVs</span> ${dv.atk}/${dv.def}/${dv.spd}/${dv.spc} <span class="dim">OT</span> ${esc(p.ot)}<br><span class="dim">${esc(mv)}</span></div>`;
@@ -191,22 +253,23 @@ function newMon(sp=0x99) {
 }
 function addMon(where) { const l = listOf(where); l.push(newMon(+Object.keys(D.species).find(k => D.species[k].dex === 1))); render(); editMon(where, l.length-1); }
 
+function addLegend(where) { addMon(where); openPicker('species', 'L:', setSpecies); }
 let ED = null;
 function editMon(where, i) {
   ED = {where, i, m: JSON.parse(JSON.stringify(listOf(where)[i]))};
   drawEditor(); $('#dlg').showModal();
 }
 function drawEditor() {
-  const m = ED.m, sp = D.species[m.species];
-  const st = sp ? calcStats(m.species, m.level, m.dvs, m.statexp) : [0,0,0,0,0];
+  const m = ED.m, sp = D.species[m.species], L = legendOf(m);
+  const st = sp ? calcStats(m.species, m.level, m.dvs, m.statexp, L) : [0,0,0,0,0];
   const hpdv = ((m.dvs.atk&1)<<3)|((m.dvs.def&1)<<2)|((m.dvs.spd&1)<<1)|(m.dvs.spc&1);
   const dvIn = k => `<input type="number" min="0" max="15" value="${m.dvs[k]}" onchange="ED.m.dvs.${k}=Math.max(0,Math.min(15,+this.value));drawEditor()">`;
   const seIn = k => `<input type="number" min="0" max="65535" value="${m.statexp[k]}" onchange="ED.m.statexp.${k}=Math.max(0,Math.min(65535,+this.value));drawEditor()">`;
   const others = ED.where === 'party' ? S.boxes.map((b,j) => `<option value="${j}">Box ${j+1} (${b.length}/20)</option>`).join('') : '';
   $('#dlgbody').innerHTML = `
-    <div class="row"><h2 style="margin:0">${esc(m.nick)}</h2><span class="dim">${sp?esc(sp.name):''}</span></div>
+    <div class="row"><h2 style="margin:0">${esc(m.nick)}</h2><span class="dim">${L?esc(L.name)+' · looks like '+esc(sp.name):sp?esc(sp.name):''}</span></div>
     <div class="row">
-      <label class="f">Species<select onchange="setSpecies(+this.value)">${speciesOptions(m.species)}</select></label>
+      <label class="f">Species<button class="pickbtn" onclick="openPicker('species', ${L?`'L:${L.id}'`:m.species}, setSpecies)">${esc(speciesLabel(m))}</button></label>
       <label class="f">Nickname<input maxlength="10" value="${esc(m.nick)}" onchange="ED.m.nick=this.value"></label>
       <label class="f">Level<input type="number" min="1" max="100" value="${m.level}" onchange="ED.m.level=Math.max(1,Math.min(100,+this.value));ED.m.exp=0;ED.m.hp=999;drawEditor()"></label>
       <label class="f">OT name<input maxlength="7" value="${esc(m.ot)}" onchange="ED.m.ot=this.value"></label>
@@ -222,8 +285,9 @@ function drawEditor() {
       <tr><td>Stats</td>${st.map(v => `<td><b>${v}</b></td>`).join('')}<td class="dim">computed on write</td></tr>
     </table>
     <p class="dim">HP DV comes from the other four (as in the real game).</p>
+    ${L ? legendBox(L) : ''}
     <h3>Moves</h3>
-    ${[0,1,2,3].map(j => `<div class="row"><select onchange="ED.m.moves[${j}]=+this.value;ED.m.pp[${j}]=99">${moveOptions(m.moves[j])}</select>
+    ${[0,1,2,3].map(j => `<div class="row"><button class="pickbtn" onclick="openPicker('move', ${m.moves[j]||0}, v => {ED.m.moves[${j}]=v;ED.m.pp[${j}]=99;drawEditor()})">${esc(moveLabel(m.moves[j]))}</button>
       PP Ups <input type="number" min="0" max="3" value="${m.ppups[j]}" onchange="ED.m.ppups[${j}]=Math.max(0,Math.min(3,+this.value));ED.m.pp[${j}]=99"></div>`).join('')}
     <div class="row" style="margin-top:14px">
       <button class="primary" onclick="saveMon()">Done</button>
@@ -235,7 +299,34 @@ function drawEditor() {
     </div>
     <p class="dim">Press Done, then Apply to game. Save in the game to keep it.</p>`;
 }
-function setSpecies(v) { ED.m.hp = 999; const old = D.species[ED.m.species]; if (!ED.m.nick || (old && ED.m.nick === old.name)) ED.m.nick = D.species[v].name; ED.m.species = v; ED.m.exp = 0; drawEditor(); }
+function setSpecies(v) {
+  ED.m.hp = 999; ED.m.exp = 0;
+  const oldL = legendOf(ED.m), old = D.species[ED.m.species];
+  const oldName = oldL ? oldL.name : old ? old.name : '';
+  const autoNick = !ED.m.nick || ED.m.nick === oldName;
+  if (String(v).startsWith('L:')) {
+    const L = Gen1Save.Pack.byId[v.slice(2)]; if (!L) return;
+    ED.m.species = L.sp; ED.m.catch = L.tag; ED.m.legend = L.id;
+    if (autoNick) ED.m.nick = L.name;
+    useLegendMoves(L, true);
+  } else {
+    ED.m.species = +v; ED.m.catch = D.species[+v].catch; delete ED.m.legend;
+    if (autoNick) ED.m.nick = D.species[+v].name;
+  }
+  drawEditor();
+}
+function useLegendMoves(L, quiet) { ED.m.moves = [...L.moveIds, 0, 0, 0, 0].slice(0, 4); ED.m.pp = [99,99,99,99]; ED.m.ppups = [0,0,0,0]; if (!quiet) drawEditor(); }
+function legendBox(L) {
+  const b = L.base;
+  const notes = L.moves.filter(x => x.replaces).map(x => `<li>${esc(x.move)} stands in for <b>${esc(x.replaces)}</b>: ${esc(x.note)}</li>`).join('');
+  return `<div class="legend"><span class="tag">Legendary pack</span> · ${esc(L.display)} (Gen ${L.gen}, #${L.natdex}, ${esc(L.class === 'mythical' ? 'mythical' : L.class === 'restricted' ? 'box legend' : 'legendary')})<br>
+    <span class="dim">Original</span> ${esc(L.types.join(' / '))} · HP ${b.hp} Atk ${b.atk} Def ${b.def} SpA ${b.spa} SpD ${b.spd} Spe ${b.spe}<br>
+    <span class="dim">In Gen 1</span> ${esc(L.gen1_types.join(' / '))} · HP ${L.gen1_base[0]} Atk ${L.gen1_base[1]} Def ${L.gen1_base[2]} Spd ${L.gen1_base[3]} Spc ${L.gen1_base[4]}
+    ${L.type_note ? `<br><span class="dim">${esc(L.type_note)}.</span>` : ''}
+    ${notes ? `<ul style="margin:6px 0 4px 18px;padding:0">${notes}</ul>` : ''}
+    <div class="row"><button onclick="useLegendMoves(Gen1Save.Pack.byId['${L.id}'])">Use pack moves</button>
+    <span class="dim">Uses ${esc(L.looks_like)}'s picture and cry. If the game recalculates its stats (level up, box), press Apply here again.</span></div></div>`;
+}
 function setDV(v) { KEYS.slice(1).forEach(k => ED.m.dvs[k] = v); drawEditor(); }
 function setSE(v) { KEYS.forEach(k => ED.m.statexp[k] = v); drawEditor(); }
 function saveMon() { listOf(ED.where)[ED.i] = ED.m; $('#dlg').close(); render(); }

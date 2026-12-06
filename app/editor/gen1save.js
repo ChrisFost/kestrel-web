@@ -17,17 +17,34 @@ const Gen1Save = (() => {
   const bcdRead = (b) => b.reduce((v, x) => v * 100 + (x >> 4) * 10 + (x & 15), 0);
   const bcdWrite = (v, n) => { v = Math.max(0, Math.min(v, 10 ** (2 * n) - 1)); const o = new Array(n); for (let i = n - 1; i >= 0; i--) { const d = v % 100; v = Math.floor(v / 100); o[i] = (Math.floor(d / 10) << 4) | (d % 10); } return o; };
   const expFor = (g, n) => { const [a, b, c, d, e] = GROWTH[g]; return Math.max(0, Math.floor(a * n ** 3 / b) + c * n * n + d * n - e); };
-  function calcStats(D, sp, lv, dv, se) {
-    const base = D.species[sp].stats;
+  function calcStats(D, sp, lv, dv, se, baseOverride) {
+    const base = baseOverride || D.species[sp].stats;
     const hpdv = ((dv.atk & 1) << 3) | ((dv.def & 1) << 2) | ((dv.spd & 1) << 1) | (dv.spc & 1);
     const dvs = [hpdv, dv.atk, dv.def, dv.spd, dv.spc];
     return K5.map((k, i) => Math.min(999, Math.floor(((base[i] + dvs[i]) * 2 + Math.floor(Math.min(255, Math.ceil(Math.sqrt(se[k]))) / 4)) * lv / 100) + (i === 0 ? lv + 10 : 5)));
   }
+  // Legendary pack (LEGEND_PACK from gen1layout.js): a legend = look-alike species + its tag in the catch-rate byte.
+  const Pack = { D: null, list: [], byKey: {}, byId: {} };
+  const norm = (x) => String(x).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function initPack(D) {
+    if (Pack.D === D || typeof LEGEND_PACK === 'undefined' || !D || !D.species) return Pack;
+    Pack.D = D; Pack.list = []; Pack.byKey = {}; Pack.byId = {};
+    const spByName = {}, mvByName = {};
+    Object.keys(D.species).map(Number).sort((a, b) => a - b).forEach((id) => { const k = norm(D.species[id].name); if (!(k in spByName)) spByName[k] = id; });
+    Object.keys(D.moves).forEach((id) => { mvByName[norm(D.moves[id].name)] = +id; });
+    for (const L0 of LEGEND_PACK.legends) {
+      const sp = spByName[norm(L0.looks_like)]; if (!sp) continue;
+      const L = Object.assign({}, L0, { sp, moveIds: L0.moves.map((x) => mvByName[norm(x.move)] || 0).filter((x) => x) });
+      Pack.list.push(L); Pack.byKey[sp + ':' + L.tag] = L; Pack.byId[L.id] = L;
+    }
+    return Pack;
+  }
+  const legendOf = (m) => (m && m.catch !== undefined) ? Pack.byKey[(+m.species) + ':' + (+m.catch)] || null : null;
   const maxPP = (D, mv, ups) => (!mv || !D.moves[mv]) ? 0 : Math.min(61, D.moves[mv].pp + Math.floor(D.moves[mv].pp / 5) * ups);
 
   class Save {
     constructor(bytes, D) {
-      const b = new Uint8Array(0x8000).fill(0xFF); b.set(bytes.subarray(0, 0x8000)); this.b = b; this.D = D;
+      const b = new Uint8Array(0x8000).fill(0xFF); b.set(bytes.subarray(0, 0x8000)); this.b = b; this.D = D; initPack(D);
     }
     checksumOk() { let s = 0; for (let i = OFF.game_data; i < OFF.game_data_end; i++) s += this.b[i]; return ((~s) & 0xFF) === this.b[OFF.checksum]; }
     fixChecksums() {
@@ -47,23 +64,24 @@ const Gen1Save = (() => {
         pp: [...b.subarray(o + 29, o + 33)].map((x) => x & 0x3F), ppups: [...b.subarray(o + 29, o + 33)].map((x) => x >> 6) };
       m.level = party ? b[o + 33] : b[o + 3];
       if (party) m.stats = [w(34), w(36), w(38), w(40), w(42)];
+      const L = legendOf(m); if (L) m.legend = L.id;
       return m;
     }
     writeMon(o, m, party, fullHeal) {
-      const b = this.b, D = this.D, sp = +m.species, info = D.species[sp];
+      const b = this.b, D = this.D, sp = +m.species, info = D.species[sp], L = legendOf(m);
       const level = Math.max(1, Math.min(100, +m.level));
       const dvs = Object.fromEntries(['atk', 'def', 'spd', 'spc'].map((k) => [k, Math.max(0, Math.min(15, +m.dvs[k]))]));
       const se = Object.fromEntries(K5.map((k) => [k, Math.max(0, Math.min(65535, +m.statexp[k]))]));
       let exp = +(m.exp || 0);
       if (info) { const lo = expFor(info.growth, level), hi = level < 100 ? expFor(info.growth, level + 1) - 1 : lo; if (exp < lo || exp > hi) exp = lo; }
       exp = Math.max(0, Math.min(0xFFFFFF, exp));
-      const stats = info ? calcStats(D, sp, level, dvs, se) : (m.stats || [1, 1, 1, 1, 1]);
+      const stats = info ? calcStats(D, sp, level, dvs, se, L ? L.gen1_base : null) : (m.stats || [1, 1, 1, 1, 1]);
       let hp = m.hp === undefined ? stats[0] : +m.hp; if (fullHeal || hp > stats[0]) hp = stats[0];
       const moves = [...m.moves, 0, 0, 0, 0].slice(0, 4).map((x) => (+x) & 0xFF);
       const ppups = [...(m.ppups || []), 0, 0, 0, 0].slice(0, 4).map((x) => Math.max(0, Math.min(3, +x)));
       const pp = [...(m.pp || []), 0, 0, 0, 0].slice(0, 4).map(Number);
       for (let i = 0; i < 4; i++) { const mx = maxPP(D, moves[i], ppups[i]); if (fullHeal || pp[i] > mx) pp[i] = mx; if (!moves[i]) { pp[i] = 0; ppups[i] = 0; } }
-      const types = info ? info.types : (m.types || [0, 0]);
+      const types = L ? L.gen1_type_ids : info ? info.types : (m.types || [0, 0]);
       const put16 = (i, v) => { b[o + i] = (v >> 8) & 0xFF; b[o + i + 1] = v & 0xFF; };
       b[o] = sp; put16(1, hp); b[o + 3] = level; b[o + 4] = fullHeal ? 0 : (+m.status || 0) & 0xFF;
       b[o + 5] = types[0]; b[o + 6] = types[1]; b[o + 7] = (m.catch !== undefined ? +m.catch : (info ? info.catch : 0)) & 0xFF;
@@ -134,5 +152,5 @@ const Gen1Save = (() => {
       this.fixChecksums();
     }
   }
-  return { Save, calcStats, expFor, maxPP, OFF };
+  return { Save, calcStats, expFor, maxPP, OFF, initPack, legendOf, Pack };
 })();
