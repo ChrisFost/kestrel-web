@@ -318,12 +318,12 @@ const Pad = {
     const d = $('#dpad');
     d.classList.toggle('up', !!(k & KEY.UP)); d.classList.toggle('down', !!(k & KEY.DOWN));
     d.classList.toggle('left', !!(k & KEY.LEFT)); d.classList.toggle('right', !!(k & KEY.RIGHT));
-    $('#btn-ff').classList.toggle('on', !!(this.ff || this.ffLatch));
+    $('#btn-ff').classList.toggle('on', !!(this.ff || this.ffLatch) && !Link.up);
     $('#btn-rew').classList.toggle('on', !!this.rewind);
   },
 };
 
-const APP_VERSION = 'v31 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v32 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -573,7 +573,11 @@ const Player = {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       let dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
-      const ff = Pad.ff || Pad.ffPad || Pad.ffLatch;
+      // While linked both games must run at real speed: a game on Fast (or rewinding) runs ahead of
+      // its partner, gives up waiting for it and the battle splits into two different battles.
+      const ff = (Pad.ff || Pad.ffPad || Pad.ffLatch) && !Link.up;
+      if ((Pad.ff || Pad.ffPad || Pad.ffLatch || Pad.rewind) && Link.up && !this.linkSpeedTold) { this.linkSpeedTold = true; toast('Fast and Rewind are off while linked (both games must run at the same speed)', 3500); }
+      if (!Link.up) this.linkSpeedTold = false;
       this.acc += dt * FPS * (ff ? 4 : 1);
       // keep audio fed: nudge the frame count by the device buffer level
       if (!ff && Audio.ready && Audio.enabled) {
@@ -582,7 +586,7 @@ const Player = {
       }
       let n = Math.min(Math.floor(this.acc), ff ? 10 : 3);
       this.acc -= Math.floor(this.acc);
-      if (this.rewinding || Pad.rewind) {
+      if ((this.rewinding || Pad.rewind) && !Link.up) {
         if (n > 0) {
           const left = Core.m._k_rewind_step();
           Core.m._k_audio_clear(); Audio.clear();
@@ -599,6 +603,7 @@ const Player = {
         for (let i = 0; i < n; i++) {
           Core.m._k_run_frame();
           Link.pump();
+          if (Core.m._k_link_stalled && Core.m._k_link_stalled()) break; // waiting for the partner: one frame per screen frame, even on Fast (keeps link timeouts in real seconds)
         }
         const len = Core.m._k_audio_len();
         if (len) {

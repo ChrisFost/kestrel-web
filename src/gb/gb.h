@@ -48,6 +48,9 @@ public:
     void link_receive(uint8_t type, uint8_t byte);
     void link_disconnected();
     void link_master_now();
+    // True while the link cable holds this Game Boy (waiting for the partner): frontends then run
+    // only one frame per display frame, so the timeouts below stay in real seconds even on Fast.
+    bool link_stalled() const { return (link_wait_reply_ && !link_master_due_) || blk_sent_; }
     const uint32_t* frame() const { return front_.data(); }
     bool cgb() const { return cgb_; }
     bool cgb_compat() const { return cgb_ && compat_; }

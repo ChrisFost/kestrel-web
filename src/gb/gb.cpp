@@ -111,11 +111,11 @@ void GameBoy::set_buttons(uint8_t pressed) {
 void GameBoy::run_frame() {
     // Link cable over the internet: while this Game Boy waits for the partner's reply to a byte it
     // clocked out, it is paused, so the game never notices the network delay (a real transfer takes
-    // about a millisecond). It only stutters. After 10 s without a reply the byte reads as $FF.
+    // about a millisecond). It only stutters. After 30 s without a reply the byte reads as $FF.
     if (link_ && link_wait_reply_ && !link_master_due_) {
         link_->poll(*this);
         if (link_wait_reply_) {
-            if (++link_stall_frames_ < 600) return;
+            if (++link_stall_frames_ < 1800) return;
             link_stall_frames_ = 0; link_wait_reply_ = false; serial_complete(0xFF);
         }
     }
@@ -126,14 +126,16 @@ void GameBoy::run_frame() {
         // The partner may still be finishing its sync byte by byte: it gets this block's first byte
         // (the preamble), as on real hardware. The master keeps clocking for it.
         if (blk_ready_.empty() && link_role_master_ && blk_wait_frames_ % 4 == 0) link_->send('C', blk_hl0_);
-        if (blk_ready_.empty() && ++blk_wait_frames_ < 900) return;
+        // Both games use the block routine, so there is no byte-by-byte fallback: giving up here
+        // would read the partner's later block as the next one and scramble the battle. Wait.
+        if (blk_ready_.empty()) { ++blk_wait_frames_; return; }
     }
     frame_done_ = false;
     uint64_t limit = total_cycles + (uint64_t)17556 * (double_speed_ ? 2 : 1) + 200;
     while (!frame_done_ && total_cycles < limit) {
         if (r_.pc == blk_addr_ && blk_addr_ && blk_peer_ok_ && link_ && link_->connected() && !halted_) {
-            if (!link_block_step()) { if (blk_wait_frames_ < 900) return; blk_sent_ = false; } // no block after 15 s: fall back to byte by byte
-            else continue;
+            if (!link_block_step()) return; // wait for the partner's block
+            continue;
         }
         step();
         if (link_ && total_cycles - link_last_poll_ >= 32) {
@@ -232,7 +234,11 @@ void GameBoy::link_receive(uint8_t type, uint8_t b) {
         return;
     }
     if (type == 'L') { link_peer_ready_until_ = total_cycles + kPeerReadyWindow; return; }
-    if (type == 'K') { blk_peer_ok_ = true; return; }
+    if (type == 'K') { // 1 = hello (answer it: the partner may have reconnected and forgotten us), 2 = answer
+        blk_peer_ok_ = true;
+        if (b == 1 && link_) link_->send('K', 2);
+        return;
+    }
     if (type == 'c') return;
     if (type == 'C') { // partner waits at its block and clocks its preamble for us
         if (blk_sent_ || link_wait_reply_) return;
