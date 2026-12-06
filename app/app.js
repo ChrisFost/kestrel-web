@@ -270,7 +270,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v21 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v22 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable
@@ -307,7 +307,11 @@ const Link = {
       }
       const u8 = new Uint8Array(e.data);
       if (!Core) return;
-      for (let i = 0; i + 1 < u8.length; i += 2) Core.m._k_link_in(u8[i], u8[i + 1]);
+      for (let i = 0; i + 1 < u8.length; i += 2) {
+        if (u8[i] === 72) { this.hello(u8[i + 1]); continue; } // 'H': partner's version/game note, not for the Game Boy
+        this.rx++; Core.m._k_link_in(u8[i], u8[i + 1]);
+      }
+      this.badge();
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
@@ -327,19 +331,35 @@ const Link = {
     this.up = up;
     if (Core) Core.m._k_link_state(up ? 1 : 0, this.host ? 1 : 0);
     this.badge();
-    if (up) { this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant.`); toast('Link cable connected'); }
+    if (up) {
+      this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant.`); toast('Link cable connected');
+      this.rx = 0; this.tx = 0; this.peer = null; this.hbuf = '';
+      const note = `${APP_VERSION.split(' ')[0]}|${Player.game ? Player.game.id.slice(0, 12) : ''}|${Player.game ? Player.game.name : ''}\n`;
+      const out = new Uint8Array(note.length * 2); for (let i = 0; i < note.length; i++) { out[2 * i] = 72; out[2 * i + 1] = note.charCodeAt(i) & 0xFF; }
+      if (this.ws && this.ws.readyState === 1) this.ws.send(out);
+      clearTimeout(this.helloTimer);
+      this.helloTimer = setTimeout(() => { if (this.up && !this.peer) this.warn('The other phone is running an older Kestrel. On that phone: close Kestrel completely and open it again (maybe twice), until Settings shows ' + APP_VERSION.split(' ')[0] + '.'); }, 5000);
+    }
   },
+  hello(c) {
+    if (c !== 10) { if (this.hbuf.length < 200) this.hbuf += String.fromCharCode(c); return; }
+    const [ver, game, name] = this.hbuf.split('|'); this.hbuf = ''; this.peer = { ver, game, name };
+    const mine = APP_VERSION.split(' ')[0], myGame = Player.game ? Player.game.id.slice(0, 12) : '';
+    if (ver !== mine) this.warn(`The other phone runs Kestrel ${ver}, this one ${mine}. Close and reopen Kestrel on the older one.`);
+    else if (game && myGame && game !== myGame) this.warn(`Different games: the other phone plays "${name}", this one "${Player.game.name}". Trading works best on the same version (both Kestrel Blue, or both Classic).`);
+  },
+  warn(msg) { this.status(msg); toast(msg, 7000); },
   // on-screen chip: LINKED (partner connected), WAITING (in a room, no partner yet), hidden = not linked
   badge() {
     const b = $('#link-badge'); const inRoom = !!this.want;
     b.classList.toggle('hidden', !this.up && !inRoom);
     b.classList.toggle('wait', !this.up && inRoom);
-    b.textContent = this.up ? 'LINKED ' + this.code : 'WAITING ' + (this.code || '');
+    b.textContent = this.up ? `LINKED ${this.code} ↑${this.tx || 0} ↓${this.rx || 0}` : 'WAITING ' + (this.code || '');
   },
   pump() {
     if (!this.ws || !Core) return;
     const p = Core.m._k_link_out(), n = Core.m._k_out_len();
-    if (n && this.up && this.ws.readyState === 1) this.ws.send(Core.m.HEAPU8.slice(p, p + n));
+    if (n && this.up && this.ws.readyState === 1) { this.ws.send(Core.m.HEAPU8.slice(p, p + n)); this.tx = (this.tx || 0) + n / 2; }
   },
   close() { this.want = null; clearTimeout(this.retry); if (this.ws) { const w = this.ws; this.ws = null; w.close(); } this.setUp(false); },
 };

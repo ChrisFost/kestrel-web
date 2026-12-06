@@ -119,7 +119,7 @@ private:
     // ---- joypad / serial ----
     uint8_t p1_ = 0x30, buttons_ = 0;
     uint8_t sb_ = 0, sc_ = 0; int serial_cycles_ = 0;
-    LinkPort* link_ = nullptr; bool link_wait_reply_ = false; int link_pending_ = -1; uint64_t link_last_poll_ = 0; uint64_t link_master_due_ = 0;
+    LinkPort* link_ = nullptr; bool link_wait_reply_ = false; int link_pending_ = -1; uint64_t link_last_poll_ = 0; uint64_t link_master_due_ = 0; int link_stall_frames_ = 0; uint64_t link_last_ext_arm_ = 0, link_last_ready_note_ = 0, link_peer_ready_until_ = 0;
     void serial_complete(uint8_t in);
 
     // ---- OAM DMA ----

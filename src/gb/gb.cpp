@@ -73,6 +73,17 @@ void GameBoy::set_buttons(uint8_t pressed) {
 }
 
 void GameBoy::run_frame() {
+    // Link cable over the internet: while this Game Boy waits for the partner's reply to a byte it
+    // clocked out, it is paused, so the game never notices the network delay (a real transfer takes
+    // about a millisecond). It only stutters. After 10 s without a reply the byte reads as $FF.
+    if (link_ && link_wait_reply_ && !link_master_due_) {
+        link_->poll(*this);
+        if (link_wait_reply_) {
+            if (++link_stall_frames_ < 600) return;
+            link_stall_frames_ = 0; link_wait_reply_ = false; serial_complete(0xFF);
+        }
+    }
+    link_stall_frames_ = 0;
     frame_done_ = false;
     uint64_t limit = total_cycles + (uint64_t)17556 * (double_speed_ ? 2 : 1) + 200;
     while (!frame_done_ && total_cycles < limit) {
@@ -80,6 +91,7 @@ void GameBoy::run_frame() {
         if (link_ && total_cycles - link_last_poll_ >= 32) {
             link_last_poll_ = total_cycles; link_->poll(*this);
             if (link_master_due_ && total_cycles >= link_master_due_) link_master_now();
+            if (link_wait_reply_ && !link_master_due_) return; // pause here until the reply arrives
         }
     }
     apply_cheats();
@@ -151,14 +163,19 @@ void GameBoy::serial_complete(uint8_t in) {
 // Over the internet both Game Boys can try to drive the clock at once (Pokémon's handshake does
 // exactly that), and each would then read the other's "I'm the master" byte. So the host (the
 // player who made the room) drives the clock; the joiner only starts a transfer itself after
-// holding an internal-clock transfer for half a second with nothing from the host.
+// holding an internal-clock transfer for half a second with nothing from the host, it reads $FF.
 static constexpr uint64_t kJoinerMasterDelay = 17556ull * 30;
+// A game in a link handshake (armed as receiver, then trying to drive) says so with an 'L' note.
+// The host only drives a handshake once the partner said it is in one too: a partner still walking
+// around would otherwise answer (its port is armed) and the two games end up out of step.
+static constexpr uint64_t kPeerReadyWindow = 17556ull * 120;
 
 void GameBoy::link_master_now() {
     link_master_due_ = 0;
     if (!link_ || !link_wait_reply_) return;
-    if (link_pending_ >= 0) { uint8_t in = (uint8_t)link_pending_; link_pending_ = -1; link_wait_reply_ = false; link_->send('R', sb_); serial_complete(in); }
-    else link_->send('M', sb_);
+    link_wait_reply_ = false;
+    if (link_pending_ >= 0) { uint8_t in = (uint8_t)link_pending_; link_pending_ = -1; link_->send('R', sb_); serial_complete(in); }
+    else serial_complete(0xFF); // like real hardware with nobody clocking back: nothing goes over the wire
 }
 
 void GameBoy::link_receive(uint8_t type, uint8_t b) {
@@ -166,6 +183,7 @@ void GameBoy::link_receive(uint8_t type, uint8_t b) {
         if (link_wait_reply_ && !link_master_due_) { link_wait_reply_ = false; serial_complete(b); }
         return;
     }
+    if (type == 'L') { link_peer_ready_until_ = total_cycles + kPeerReadyWindow; return; }
     if (type != 'M') return;
     if (link_wait_reply_) {
         if (link_ && link_->is_host()) return;     // both drove the clock at once: the host keeps the role
@@ -375,18 +393,28 @@ void GameBoy::io_write(uint16_t a, uint8_t v) {
         if (link_ && link_->connected()) {
             serial_cycles_ = 0;
             const bool host = link_->is_host(), internal = (v & 0x81) == 0x81;
+            const bool handshake = internal && total_cycles - link_last_ext_arm_ < 4000;
+            if (handshake && total_cycles - link_last_ready_note_ > 17556ull * 8) { link_last_ready_note_ = total_cycles; link_->send('L', 0); }
             if ((v & 0x81) == 0x80) {
+                link_last_ext_arm_ = total_cycles;
                 if (link_master_due_) { link_master_due_ = 0; link_wait_reply_ = false; } // joiner gave up driving: now a receiver
                 if (link_pending_ >= 0) { // the partner's byte arrived before this side armed
                     uint8_t in = (uint8_t)link_pending_; link_pending_ = -1;
                     link_->send('R', sb_);
                     serial_complete(in);
                 }
+            } else if (internal && host && handshake && !link_wait_reply_ && link_pending_ < 0 && total_cycles >= link_peer_ready_until_) {
+                serial_complete(0xFF); // partner not in a handshake yet: like a cable with nobody answering
             } else if (internal && host) {
                 if (link_pending_ >= 0) { uint8_t in = (uint8_t)link_pending_; link_pending_ = -1; link_->send('R', sb_); serial_complete(in); }
                 else if (!link_wait_reply_) { link_->send('M', sb_); link_wait_reply_ = true; } // one byte in flight at a time
-            } else if (internal) {
-                if (!link_wait_reply_) { link_wait_reply_ = true; link_master_due_ = total_cycles + kJoinerMasterDelay; }
+            } else if (internal && !link_wait_reply_) {
+                // Joiner: hold back only during a handshake (the game just armed as receiver and now
+                // tries to drive, as Pokémon's "please wait" loop does). Otherwise drive right away.
+                link_wait_reply_ = true;
+                if (handshake) link_master_due_ = total_cycles + kJoinerMasterDelay;
+                else if (link_pending_ >= 0) { uint8_t in = (uint8_t)link_pending_; link_pending_ = -1; link_wait_reply_ = false; link_->send('R', sb_); serial_complete(in); }
+                else link_->send('M', sb_);
             }
             return;
         }
