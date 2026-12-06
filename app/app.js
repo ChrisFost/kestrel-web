@@ -200,14 +200,20 @@ const Pad = {
         }
         const b = el.closest('[data-key]');
         if (b) k |= +b.dataset.key;
-        if (el.closest('#btn-ff')) ff = true;
         if (el.closest('#btn-rew')) rew = true;
       }
       if (k & ~this.touchKeys && this.click) this.tick();
-      this.touchKeys = k; this.ff = ff; this.rewind = rew;
+      // tapping the game buttons puts the phone keyboard away (it covers the buttons)
+      if (k && document.activeElement === $('#type-input')) $('#type-input').blur();
+      this.touchKeys = k; this.rewind = rew;
       this.render();
     };
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) pad.addEventListener(ev, update, { passive: false });
+    // FAST is a switch: tap once for fast forward, tap again for normal speed (hands stay free to play)
+    pad.addEventListener('touchstart', (e) => {
+      for (const t of e.changedTouches) { const el = document.elementFromPoint(t.clientX, t.clientY); if (el && el.closest('#btn-ff')) { this.ffLatch = !this.ffLatch; toast(this.ffLatch ? 'Fast forward on (tap FAST again to stop)' : 'Normal speed', 1200); this.render(); } }
+    }, { passive: false });
+    $('#btn-ff').addEventListener('click', (e) => { if (e.pointerType === 'touch' || !e.detail) return; this.ffLatch = !this.ffLatch; this.render(); });
     // mouse (desktop testing)
     let mouseDown = false;
     const mouse = (e) => {
@@ -258,7 +264,7 @@ const Pad = {
     const d = $('#dpad');
     d.classList.toggle('up', !!(k & KEY.UP)); d.classList.toggle('down', !!(k & KEY.DOWN));
     d.classList.toggle('left', !!(k & KEY.LEFT)); d.classList.toggle('right', !!(k & KEY.RIGHT));
-    $('#btn-ff').classList.toggle('on', this.ff);
+    $('#btn-ff').classList.toggle('on', !!(this.ff || this.ffLatch));
     $('#btn-rew').classList.toggle('on', !!this.rewind);
   },
 };
@@ -443,14 +449,14 @@ const Player = {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
       let dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
-      const ff = Pad.ff || Pad.ffPad;
-      this.acc += dt * FPS * (ff ? 3 : 1);
+      const ff = Pad.ff || Pad.ffPad || Pad.ffLatch;
+      this.acc += dt * FPS * (ff ? 4 : 1);
       // keep audio fed: nudge the frame count by the device buffer level
       if (!ff && Audio.ready && Audio.enabled) {
         const frames = Audio.level / (Audio.rate() / FPS);
         if (frames < 2) this.acc += 0.5; else if (frames > 7) this.acc -= 0.5;
       }
-      let n = Math.min(Math.floor(this.acc), ff ? 8 : 3);
+      let n = Math.min(Math.floor(this.acc), ff ? 10 : 3);
       this.acc -= Math.floor(this.acc);
       if (this.rewinding || Pad.rewind) {
         if (n > 0) {
@@ -477,7 +483,7 @@ const Player = {
         }
         if (++this.nameTick % 10 === 0) {
           const n = !!Core.m._k_name_active();
-          if (n !== this.naming) { this.naming = n; $('#btn-type').classList.toggle('hidden', !n); if (!n) $('#type-input').blur(); }
+          if (n !== this.naming) { this.naming = n; $('#btn-type').classList.toggle('hidden', !n); if (!n) $('#type-input').blur(); else toast('Naming screen: B deletes a letter. The game only leaves this screen when you pick END (or press Start).', 4500); }
         }
         const fp = Core.m._k_frame();
         this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
