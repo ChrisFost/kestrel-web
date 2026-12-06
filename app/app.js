@@ -318,7 +318,7 @@ const Pad = {
     const d = $('#dpad');
     d.classList.toggle('up', !!(k & KEY.UP)); d.classList.toggle('down', !!(k & KEY.DOWN));
     d.classList.toggle('left', !!(k & KEY.LEFT)); d.classList.toggle('right', !!(k & KEY.RIGHT));
-    $('#btn-ff').classList.toggle('on', !!(this.ff || this.ffLatch) && !Link.up);
+    $('#btn-ff').classList.toggle('on', !!(this.ff || this.ffLatch) && !Link.coreUp);
     $('#btn-rew').classList.toggle('on', !!this.rewind);
   },
 };
@@ -348,18 +348,35 @@ document.addEventListener('visibilitychange', () => Updater.check());
 setInterval(() => Updater.check(), 10 * 60 * 1000); setTimeout(() => Updater.check(), 4000);
 
 // ------------------------------------------------------------------ link cable
+// The relay only forwards messages to whoever is connected right now, and an iPhone drops the
+// connection whenever Kestrel leaves the screen (a screenshot, another app, the screen locking).
+// Link bytes sent during that gap used to be lost, and both games then waited forever (PLEASE
+// WAIT!). So every message carries a number: the partner says which numbers it got, and after a
+// reconnect each side sends again what the other missed. While the partner is away, this game
+// pauses, so neither game gives up on the other.
+// Frames: 1 = hello [id x4, last number received x4], 2 = data [number x4, ack x4, (type, byte) pairs],
+//         3 = ack [ack x4], 4 = partner left the screen [0/1].
+const u32 = (a, i) => ((a[i] << 24) | (a[i + 1] << 16) | (a[i + 2] << 8) | a[i + 3]) >>> 0;
+const put32 = (a, i, v) => { a[i] = v >>> 24; a[i + 1] = (v >>> 16) & 255; a[i + 2] = (v >>> 8) & 255; a[i + 3] = v & 255; };
 const Link = {
-  ws: null, host: false, up: false, code: '',
+  ws: null, host: false, up: false, code: '', coreUp: false, sid: 0, peerSid: 0, outSeq: 0, inSeq: 0, unacked: [], ackDirty: false, lastAck: 0, peerAway: false,
   status(msg) { $('#link-status').textContent = msg; this.badge && this.badge(); },
   async relayUrl() { return (await setting('relay', '')) || ''; },
+  // partner was here and is gone for now (reconnecting): the game waits
+  get away() { return !!(this.want && this.peerSid && !this.up); },
   async connect(host, code) {
     this.close();
     if (!code) code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (code.length < 3) { this.status('Type the 4-letter room code from the other phone.'); return; }
     this.want = { host, code, tries: 0 };
+    this.sid = crypto.getRandomValues(new Uint32Array(1))[0] || 1; this.peerSid = 0; this.reset();
     this.open();
   },
+  reset() { this.outSeq = 0; this.inSeq = 0; this.unacked = []; this.ackDirty = false; this.rx = 0; this.tx = 0; this.peer = null; this.hbuf = ''; this.peerAway = false; },
+  setCore(up) { this.coreUp = up; if (Core) Core.m._k_link_state(up ? 1 : 0, this.host ? 1 : 0); },
+  send(u8) { if (this.ws && this.ws.readyState === 1) this.ws.send(u8); },
+  sendHello() { const f = new Uint8Array(9); f[0] = 1; put32(f, 1, this.sid); put32(f, 5, this.inSeq); this.send(f); },
   async open() {
     const w = this.want; if (!w) return;
     let base = await this.relayUrl() || window.KESTREL_RELAY || '';
@@ -370,57 +387,79 @@ const Link = {
     const ws = new WebSocket(`${base}/room/${encodeURIComponent(code)}?role=${host ? 'host' : 'join'}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
-    this.status(host ? `Your room code is ${code}. Tell the other player to type ${code} and tap Join. Keep Kestrel open while you wait.` : `Joining room ${code}…`);
+    if (!this.peerSid) this.status(host ? `Your room code is ${code}. Tell the other player to type ${code} and tap Join. Keep Kestrel open while you wait.` : `Joining room ${code}…`);
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
         let msg; try { msg = JSON.parse(e.data); } catch { return; }
-        if (msg.type === 'peer' && msg.state === 'joined') { if (this.want) this.want.tries = 0; this.setUp(true); }
-        else if (msg.type === 'peer' && msg.state === 'left') { this.setUp(false); this.status(host ? `Room ${code}: partner left. Waiting for them to join again…` : `Room ${code}: the other player left.`); }
+        if (msg.type === 'peer' && msg.state === 'joined') { if (this.want) this.want.tries = 0; this.sendHello(); }
+        else if (msg.type === 'peer' && msg.state === 'left') { this.up = false; this.status(`Room ${code}: the other player's Kestrel lost the connection (or left the screen). Your game waits for them to come back.`); }
         else if (msg.type === 'error') { this.lastErr = msg.message || 'Relay error'; this.status(this.lastErr); }
         return;
       }
-      const u8 = new Uint8Array(e.data);
-      if (!Core) return;
-      for (let i = 0; i + 1 < u8.length; i += 2) {
-        if (u8[i] === 72) { this.hello(u8[i + 1]); continue; } // 'H': partner's version/game note, not for the Game Boy
-        this.rx++; Core.m._k_link_in(u8[i], u8[i + 1]);
-      }
-      if (Core.m._k_link_poll) { Core.m._k_link_poll(); this.pump(); } // answer now, not next frame
-      this.badge();
+      this.onFrame(new Uint8Array(e.data));
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
-      this.setUp(false); this.ws = null;
+      this.up = false; this.ws = null; this.badge();
       const w2 = this.want;
       if (!w2) { this.status('Disconnected'); return; }
-      // iPhone drops the connection when Kestrel goes to the background: the host keeps its room by
-      // reconnecting, and a joiner retries for a while in case the host is reconnecting too.
-      if (w2.tries++ < (host ? 30 : 8)) {
-        this.status(host ? `Reconnecting room ${code}…` : (this.lastErr ? this.lastErr + ' Trying again…' : `Joining room ${code}… (retrying)`));
+      // the host keeps its room by reconnecting; a joiner retries too, in case the host is reconnecting
+      if (w2.tries++ < (host || this.peerSid ? 60 : 8)) {
+        this.status(this.peerSid ? `Reconnecting room ${code}… (your game waits)` : host ? `Reconnecting room ${code}…` : (this.lastErr ? this.lastErr + ' Trying again…' : `Joining room ${code}… (retrying)`));
         if (!document.hidden) this.retry = setTimeout(() => this.open(), 2000);
-      } else { this.want = null; this.status((this.lastErr || 'Disconnected.') + ' Tap ' + (host ? 'Create a room' : 'Join') + ' to try again.'); }
+      } else { const was = this.peerSid; this.want = null; this.peerSid = 0; this.setCore(false); this.status((this.lastErr || 'Disconnected.') + ' Tap ' + (host ? 'Create a room' : 'Join') + ' to try again.' + (was ? ' (Restart both games if one is stuck on PLEASE WAIT.)' : '')); }
     };
     ws.onerror = () => {};
   },
-  setUp(up) {
-    this.up = up;
-    if (Core) Core.m._k_link_state(up ? 1 : 0, this.host ? 1 : 0);
-    this.badge();
-    if (up) {
-      this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant. Starting a battle or trade takes a few seconds (PLEASE WAIT!).`); toast('Link cable connected');
-      this.rx = 0; this.tx = 0; this.peer = null; this.hbuf = '';
-      const note = `${APP_VERSION.split(' ')[0]}|${Player.game ? Player.game.id.slice(0, 12) : ''}|${Player.game ? Player.game.name : ''}\n`;
-      const out = new Uint8Array(note.length * 2); for (let i = 0; i < note.length; i++) { out[2 * i] = 72; out[2 * i + 1] = note.charCodeAt(i) & 0xFF; }
-      if (this.ws && this.ws.readyState === 1) this.ws.send(out);
-      clearTimeout(this.helloTimer);
-      this.helloTimer = setTimeout(() => { if (this.up && !this.peer) this.warn('The other phone is running an older Kestrel. On that phone: close Kestrel completely and open it again (maybe twice), until Settings shows ' + APP_VERSION.split(' ')[0] + '.'); }, 5000);
+  onFrame(f) {
+    if (!f.length) return;
+    const k = f[0];
+    if (k >= 64) { if (!this.legacyTold) { this.legacyTold = true; this.warn('The other phone runs an older Kestrel. On that phone: close Kestrel completely and open it again, until Settings shows ' + APP_VERSION.split(' ')[0] + '.'); } return; }
+    if (k === 1 && f.length >= 9) {
+      const id = u32(f, 1), got = u32(f, 5);
+      if (id !== this.peerSid) {
+        // a new partner (or the partner restarted Kestrel): start the link fresh on both sides
+        const replied = !!this.peerSid || this.outSeq > 0;
+        if (this.coreUp) this.setCore(false);
+        this.reset(); this.peerSid = id; this.up = true;
+        this.setCore(true);
+        this.sendHello(); // tell them who we are (they may not know us yet)
+        this.onUp(replied);
+      } else {
+        const fresh = !this.up; this.up = true;
+        this.unacked = this.unacked.filter((x) => x.seq > got);
+        for (const x of this.unacked) this.send(x.data); // what the partner missed while away
+        if (fresh) { this.sendHello(); this.status(`Connected again (room ${this.code}).`); toast('Link cable connected again'); }
+      }
+      this.badge(); return;
     }
+    if (k === 4) { this.peerAway = !!f[1]; if (this.peerAway) toast("The other player left Kestrel's screen. Your game waits for them.", 3000); this.badge(); return; }
+    if (k === 3 || k === 2) { const ack = u32(f, k === 3 ? 1 : 5); if (this.unacked.length && this.unacked[0].seq <= ack) this.unacked = this.unacked.filter((x) => x.seq > ack); }
+    if (k !== 2 || f.length < 9) return;
+    const seq = u32(f, 1);
+    if (seq <= this.inSeq) return; // already had it
+    if (seq !== this.inSeq + 1) { this.sendHello(); return; } // a gap: ask for a resend
+    this.inSeq = seq; this.ackDirty = true;
+    if (!Core) return;
+    for (let i = 9; i + 1 < f.length; i += 2) {
+      if (f[i] === 72) { this.hello(f[i + 1]); continue; } // 'H': partner's version/game note, not for the Game Boy
+      this.rx++; Core.m._k_link_in(f[i], f[i + 1]);
+    }
+    if (Core.m._k_link_poll) { Core.m._k_link_poll(); this.pump(); } // answer now, not next frame
+  },
+  onUp() {
+    this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant. Starting a battle or trade takes a few seconds (PLEASE WAIT!). Keep Kestrel on screen on both phones until the battle or trade starts.`); toast('Link cable connected');
+    const note = `${APP_VERSION.split(' ')[0]}|${Player.game ? Player.game.id.slice(0, 12) : ''}|${Player.game ? Player.game.name : ''}\n`;
+    const out = new Uint8Array(note.length * 2); for (let i = 0; i < note.length; i++) { out[2 * i] = 72; out[2 * i + 1] = note.charCodeAt(i) & 0xFF; }
+    this.queue(out);
+    clearTimeout(this.helloTimer);
+    this.helloTimer = setTimeout(() => { if (this.up && !this.peer) this.warn('The other phone is running an older Kestrel. On that phone: close Kestrel completely and open it again (maybe twice), until Settings shows ' + APP_VERSION.split(' ')[0] + '.'); }, 5000);
   },
   hello(c) {
     if (c !== 10) { if (this.hbuf.length < 200) this.hbuf += String.fromCharCode(c); return; }
     const [ver, game, name] = this.hbuf.split('|'); this.hbuf = ''; this.peer = { ver, game, name };
     const mine = APP_VERSION.split(' ')[0], myGame = Player.game ? Player.game.id.slice(0, 12) : '';
-    if (ver !== mine) this.warn(`The other phone runs Kestrel ${ver}, this one ${mine}. Close and reopen Kestrel on the older one.`);
+    if (ver !== mine && ver !== 'pc') this.warn(`The other phone runs Kestrel ${ver}, this one ${mine}. Close and reopen Kestrel on the older one.`);
     else if (game && myGame && game !== myGame) this.warn(`Different games: the other phone plays "${name}", this one "${Player.game.name}". Trading works best on the same version (both Kestrel Blue, or both Classic).`);
   },
   warn(msg) { this.status(msg); toast(msg, 7000); },
@@ -429,15 +468,24 @@ const Link = {
     const b = $('#link-badge'); const inRoom = !!this.want;
     b.classList.toggle('hidden', !this.up && !inRoom);
     b.classList.toggle('wait', !this.up && inRoom);
-    b.textContent = this.up ? `LINKED ${this.code}` : 'WAITING ' + (this.code || '');
+    b.textContent = this.up ? `LINKED ${this.code}` : this.away ? 'RECONNECTING ' + this.code : 'WAITING ' + (this.code || '');
     b.title = this.up ? `sent ${this.tx || 0} · received ${this.rx || 0}` : ''; // byte counts kept for troubleshooting (long-press/hover)
   },
-  pump() {
-    if (!this.ws || !Core) return;
-    const p = Core.m._k_link_out(), n = Core.m._k_out_len();
-    if (n && this.up && this.ws.readyState === 1) { this.ws.send(Core.m.HEAPU8.slice(p, p + n)); this.tx = (this.tx || 0) + n / 2; }
+  // a numbered data frame, kept until the partner says it arrived
+  queue(pairs) {
+    const f = new Uint8Array(9 + pairs.length); f[0] = 2; put32(f, 1, ++this.outSeq); put32(f, 5, this.inSeq); f.set(pairs, 9);
+    this.unacked.push({ seq: this.outSeq, data: f }); this.ackDirty = false;
+    if (this.unacked.length > 20000) this.unacked.shift();
+    this.send(f);
   },
-  close() { this.want = null; clearTimeout(this.retry); if (this.ws) { const w = this.ws; this.ws = null; w.close(); } this.setUp(false); },
+  pump() {
+    if (!Core) return;
+    const p = Core.m._k_link_out(), n = Core.m._k_out_len();
+    if (n && this.coreUp) { this.queue(Core.m.HEAPU8.slice(p, p + n)); this.tx = (this.tx || 0) + n / 2; }
+    const now = performance.now();
+    if (this.ackDirty && now - this.lastAck > 40) { const f = new Uint8Array(5); f[0] = 3; put32(f, 1, this.inSeq); this.send(f); this.ackDirty = false; this.lastAck = now; }
+  },
+  close() { this.want = null; this.peerSid = 0; clearTimeout(this.retry); if (this.ws) { const w = this.ws; this.ws = null; w.close(); } this.up = false; this.setCore(false); this.badge(); },
 };
 
 // ------------------------------------------------------------------ cheats (GB/GBC)
@@ -548,7 +596,7 @@ const Player = {
     this.layout();
     await Cheats.forGame(game);
     Assist.start();
-    if (Link.up) Core.m._k_link_state(1, Link.host ? 1 : 0);
+    if (Link.coreUp) Core.m._k_link_state(1, Link.host ? 1 : 0);
     Audio.clear();
     this.resume();
     clearInterval(this.saveTimer);
@@ -576,9 +624,10 @@ const Player = {
       let dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
       // While linked both games must run at real speed: a game on Fast (or rewinding) runs ahead of
       // its partner, gives up waiting for it and the battle splits into two different battles.
-      const ff = (Pad.ff || Pad.ffPad || Pad.ffLatch) && !Link.up;
-      if ((Pad.ff || Pad.ffPad || Pad.ffLatch || Pad.rewind) && Link.up && !this.linkSpeedTold) { this.linkSpeedTold = true; toast('Fast and Rewind are off while linked (both games must run at the same speed)', 3500); }
-      if (!Link.up) this.linkSpeedTold = false;
+      const ff = (Pad.ff || Pad.ffPad || Pad.ffLatch) && !Link.coreUp;
+      if ((Pad.ff || Pad.ffPad || Pad.ffLatch || Pad.rewind) && Link.coreUp && !this.linkSpeedTold) { this.linkSpeedTold = true; toast('Fast and Rewind are off while linked (both games must run at the same speed)', 3500); }
+      if (!Link.coreUp) this.linkSpeedTold = false;
+      if (Link.away) { this.acc = 0; return; } // partner reconnecting: hold the game so neither side gives up
       this.acc += dt * FPS * (ff ? 4 : 1);
       // keep audio fed: nudge the frame count by the device buffer level
       if (!ff && Audio.ready && Audio.enabled) {
@@ -587,7 +636,7 @@ const Player = {
       }
       let n = Math.min(Math.floor(this.acc), ff ? 10 : 3);
       this.acc -= Math.floor(this.acc);
-      if ((this.rewinding || Pad.rewind) && !Link.up) {
+      if ((this.rewinding || Pad.rewind) && !Link.coreUp) {
         if (n > 0) {
           const left = Core.m._k_rewind_step();
           Core.m._k_audio_clear(); Audio.clear();
@@ -658,7 +707,10 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => Player.flushSave());
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Link.want && !Link.ws) Link.open(); });
+document.addEventListener('visibilitychange', () => {
+  if (Link.want && Link.peerSid) { const f = new Uint8Array(2); f[0] = 4; f[1] = document.hidden ? 1 : 0; Link.send(f); }
+  if (!document.hidden && Link.want && !Link.ws) { clearTimeout(Link.retry); Link.open(); }
+});
 
 // typing names on the phone keyboard
 $('#btn-type').addEventListener('click', () => { const i = $('#type-input'); i.value = ''; i.focus(); });

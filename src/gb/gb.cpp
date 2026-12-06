@@ -111,13 +111,11 @@ void GameBoy::set_buttons(uint8_t pressed) {
 void GameBoy::run_frame() {
     // Link cable over the internet: while this Game Boy waits for the partner's reply to a byte it
     // clocked out, it is paused, so the game never notices the network delay (a real transfer takes
-    // about a millisecond). It only stutters. After 30 s without a reply the byte reads as $FF.
+    // about a millisecond). It only stutters. It waits as long as the link is up (a phone may be
+    // reconnecting); when the player leaves the room the byte reads as $FF.
     if (link_ && link_wait_reply_ && !link_master_due_) {
         link_->poll(*this);
-        if (link_wait_reply_) {
-            if (++link_stall_frames_ < 1800) return;
-            link_stall_frames_ = 0; link_wait_reply_ = false; serial_complete(0xFF);
-        }
+        if (link_wait_reply_) { ++link_stall_frames_; return; } // the frontend resends lost bytes; leaving the room ends the wait
     }
     link_stall_frames_ = 0;
     if (link_ && link_->connected() && !blk_k_sent_) { blk_k_sent_ = true; link_->send('K', 1); }
