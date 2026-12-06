@@ -211,6 +211,8 @@ EMSCRIPTEN_KEEPALIVE void k_link_state(int up, int host) {
     if (!up) { g_link.in.clear(); g_link.out.clear(); if (was && g_gb) g_gb->link_disconnected(); }
 }
 EMSCRIPTEN_KEEPALIVE void k_link_in(int type, int b) { g_link.in.push_back({(uint8_t)type, (uint8_t)b}); }
+// Hand received bytes to the Game Boy right away (between frames), so a waiting receiver answers without waiting for the next frame.
+EMSCRIPTEN_KEEPALIVE void k_link_poll() { if (g_gb && g_link.up) g_link.poll(*g_gb); }
 EMSCRIPTEN_KEEPALIVE uint8_t* k_link_out() { g_out = g_link.out; g_link.out.clear(); return g_out.data(); }
 
 }

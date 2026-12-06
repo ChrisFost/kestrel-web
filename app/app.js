@@ -270,7 +270,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v22 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v23 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable
@@ -311,6 +311,7 @@ const Link = {
         if (u8[i] === 72) { this.hello(u8[i + 1]); continue; } // 'H': partner's version/game note, not for the Game Boy
         this.rx++; Core.m._k_link_in(u8[i], u8[i + 1]);
       }
+      if (Core.m._k_link_poll) { Core.m._k_link_poll(); this.pump(); } // answer now, not next frame
       this.badge();
     };
     ws.onclose = () => {
@@ -332,7 +333,7 @@ const Link = {
     if (Core) Core.m._k_link_state(up ? 1 : 0, this.host ? 1 : 0);
     this.badge();
     if (up) {
-      this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant.`); toast('Link cable connected');
+      this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant. Starting a battle or trade takes about 1-2 minutes over the internet (PLEASE WAIT!): the numbers on the green chip should keep climbing.`); toast('Link cable connected');
       this.rx = 0; this.tx = 0; this.peer = null; this.hbuf = '';
       const note = `${APP_VERSION.split(' ')[0]}|${Player.game ? Player.game.id.slice(0, 12) : ''}|${Player.game ? Player.game.name : ''}\n`;
       const out = new Uint8Array(note.length * 2); for (let i = 0; i < note.length; i++) { out[2 * i] = 72; out[2 * i + 1] = note.charCodeAt(i) & 0xFF; }
