@@ -46,7 +46,7 @@ const KBUI = (() => {
     const L = Gen1Save.legendOf(m), sp = D.species[m.species];
     if (!sp) return null;
     const base = L ? L.gen1_base : sp.stats;
-    const typeIds = L ? L.gen1_type_ids : (hack && m.types ? m.types : sp.types);
+    const typeIds = L ? L.gen1_type_ids : (m.types && m.types.length === 2 ? m.types : sp.types); // the Pokémon's own types, as the game set them
     const name = L ? L.name : sp.name;
     const bm = { name: m.nick || name, species: name, dex: L ? L.natdex : sp.dex, level: m.level, types: typeIds.map((t) => (D.types[t] || 'NORMAL')),
       base, dvs: m.dvs, statexp: m.statexp, baseSpd: base[3],
@@ -162,6 +162,8 @@ const KBUI = (() => {
           ${[['ai-easy', 'Computer (easy)'], ['ai-normal', 'Computer (normal)'], ['ai-hard', 'Computer (hard)'], ['local', 'Two players on this device'], ['online', 'Online with a room code']].map(([v, n]) => `<option value="${v}" ${opp === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <label class="f">Team size<select onchange="KBUI.set('size', +this.value)">${[1, 2, 3, 4, 5, 6].map((n) => `<option ${n === +ST.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
+      <p class="dim">${esc(rulesNote())} ${ROM ? 'Sprites and the type chart come from your game.' : ''}</p>
+      ${!ROM ? `<p class="dim">No sprites yet: <label class="linkish">pick your Kestrel Blue / PureBlue game file<input type="file" accept=".gb,.gbc" style="display:none" onchange="KBUI.pickRom(this)"></label> (it stays on this device).</p>` : ''}
       <p class="dim">${esc(fmt.desc)}${fmt.level ? ` Everyone is set to level ${fmt.level} for this battle (your save isn't changed).` : ''}</p>
       <label class="row"><input type="checkbox" ${ST.hack ? 'checked' : ''} onchange="KBUI.set('hack', this.checked)"> Hackmons <span class="dim">(keep edited stats and types, glitch Pokémon and repeat moves allowed; the format's rules still apply)</span></label>
       <h4>${opp === 'local' ? 'Player 1 team' : 'Your team'}</h4>
@@ -196,9 +198,28 @@ const KBUI = (() => {
       () => { ST.msg = ''; prompt('Copy this team code:', code); });
   }
 
+  // Rules that come from the player's game: physical/special rule and (with the ROM) its own type chart
+  function gameRules() {
+    const split = !(D && D.game === 'PureBlue');
+    let chart = null;
+    if (ROM) {
+      const A = 0x0F645A; chart = {};
+      for (let i = 0; i < 200; i++) {
+        const a = ROM[A + i * 3]; if (a === 0xFF) break;
+        const d = ROM[A + i * 3 + 1], x = ROM[A + i * 3 + 2];
+        const an = D.types[a], dn = D.types[d]; if (!an || !dn) continue;
+        (chart[an] = chart[an] || {})[dn] = x / 10;
+      }
+      if (Object.keys(chart).length < 10) chart = null;
+    }
+    return { split, chart };
+  }
+  const rulesNote = () => D && D.game === 'PureBlue' ? 'PureBlue rules: physical or special goes by the move\'s type (classic).' : 'Kestrel Blue rules: each move is physical or special on its own (the split).';
+
   // ---------- running a battle ----------
   let BT = null; // {B, mode:'ai'|'local'|'online', me, names, pending:[[],[]], teams, ai, net, preview}
-  function start() {
+  async function start() {
+    await ensureRom();
     const fmt = fmtById(ST.format);
     const t1 = buildTeam(1);
     const e1 = validate(t1, fmt, ST.hack);
@@ -207,7 +228,7 @@ const KBUI = (() => {
     if (ST.opp === 'local') { t2 = buildTeam(2); n2 = 'Player 2'; const e2 = validate(t2, fmt, ST.hack); if (e2.length) { ST.msg = 'Player 2: ' + e2[0]; return rerender(); } }
     else { t2 = randomTeam(fmt, Math.max(fmt.min || 1, Math.min(6, fmt.pick ? 6 : t1.length)), KBattle.rngFrom((Date.now() * 31) >>> 0)); n2 = 'Computer'; }
     const mode = ST.opp === 'local' ? 'local' : 'ai';
-    BT = { mode, me: 0, ai: ST.opp.replace('ai-', ''), names: [ST.opp === 'local' ? 'Player 1' : (S.player_name || 'You'), n2], teams: [t1, t2], seed: (Math.random() * 2 ** 32) >>> 0, fmt };
+    BT = { mode, me: 0, ai: ST.opp.replace('ai-', ''), names: [ST.opp === 'local' ? 'Player 1' : (S.player_name || 'You'), n2], teams: [t1, t2], seed: (Math.random() * 2 ** 32) >>> 0, fmt, rules: gameRules() };
     beginPreviewOrBattle();
   }
   function beginPreviewOrBattle() {
@@ -216,7 +237,8 @@ const KBUI = (() => {
   }
   function aiPreview(team, n) { return team.map((m, i) => [i, KEYS.reduce((a, k) => a + m.stats[k], 0)]).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]); }
   function launch(t1, t2) {
-    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
+    const R = BT.rules || gameRules();
+    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, split: R.split, chart: R.chart, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
     B.movePool = Object.values(D.moves).map((m) => ({ name: m.name, type: m.type.replace('_TYPE', ''), power: m.power, acc: m.acc || 100, pp: m.pp }));
     BT.B = B; BT.pending = [null, null]; BT.draft = [[], []]; BT.step = 0; BT.logPos = 0;
     BT.view = snapshot(B); BT.view.act = B.sides.map((s) => s.active.map(() => -1));
@@ -257,7 +279,7 @@ const KBUI = (() => {
   }
   function pickRom(input) {
     const f = input.files && input.files[0]; if (!f) return;
-    f.arrayBuffer().then((b) => { const u = new Uint8Array(b); if (romOk(u)) { ROM = u; Gen1Pic.clear(); ST.msg = 'Sprites on.'; } else ST.msg = 'That file is not PureBlue / Kestrel Blue, so no sprites.'; rerender(); });
+    f.arrayBuffer().then((b) => { const u = new Uint8Array(b); if (romOk(u)) { ROM = u; Gen1Pic.clear(); ST.msg = 'Sprites on.'; } else ST.msg = 'That file isn\'t PureBlue or Kestrel Blue (the original Blue/Red layout is different), so no sprites from it.'; rerender(); });
   }
   const sprite = (m, back) => (ROM && typeof Gen1Pic !== 'undefined' && m.spriteDex) ? Gen1Pic.dataUrl(ROM, m.spriteDex, back) : null;
   const snapshot = (B) => ({ act: B.sides.map((s) => [...s.active]), hp: B.sides.map((s) => s.team.map((m) => m.hp)), gone: B.sides.map((s) => s.team.map((m) => m.hp <= 0)) });
@@ -379,7 +401,7 @@ const KBUI = (() => {
       const effs = foes.map((t) => KBattle.effectiveness(mv.type === 'TRI' ? '' : mv.type, t.types));
       const e = KBattle.category(mv) === 'status' || !effs.length ? '' : Math.max(...effs) >= 2 ? '<b class="ok">super</b>' : Math.max(...effs) === 0 ? '<b class="warn">no effect</b>' : Math.max(...effs) < 1 ? '<span class="dim">weak</span>' : '';
       return `<button class="mv" style="border-left:5px solid ${TYPE_COLOR[mv.type] || '#666'}" ${usable.includes(i) ? '' : 'disabled'} onclick="KBUI.pickMove(${si},${r.slot},${i})">
-        <span>${esc(mv.name)}</span><small>${cap(mv.type)} · ${KBattle.category(mv) === 'status' ? 'status' : (mv.power > 1 ? mv.power : '—')} · ${mv.pp}/${mv.maxpp} PP ${e}</small></button>`;
+        <span>${esc(mv.name)}</span><small>${cap(mv.type)} · ${KBattle.category(mv) === 'status' ? 'status' : (KBattle.category(mv) === 'special' ? 'spec ' : 'phys ') + (mv.power > 1 ? mv.power : '—')} · ${mv.pp}/${mv.maxpp} PP ${e}</small></button>`;
     }).join('');
     const struggle = !usable.length ? `<button class="mv" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'move',move:-1})">STRUGGLE</button>` : '';
     const canSwitch = !(m.v && m.v.trapped > 0);
@@ -438,7 +460,8 @@ const KBUI = (() => {
   }
   let NET = {};
   function send(o) { if (BT && BT.ws && BT.ws.readyState === 1) BT.ws.send(new TextEncoder().encode(JSON.stringify(o))); }
-  function connect(code, host) {
+  async function connect(code, host) {
+    await ensureRom();
     const fmt = fmtById(ST.format);
     const team = buildTeam(1), errs = validate(team, fmt, ST.hack);
     if (host && errs.length) { ST.msg = 'Fix your team first: ' + errs[0]; return rerender(); }
@@ -471,7 +494,7 @@ const KBUI = (() => {
       const errs = validate(team, fmt, ST.hack);
       if (errs.length) { send({ t: 'reject', errors: errs, format: fmt.name }); NET.status = `${o.name}'s team doesn't fit ${fmt.name}: ${errs[0]}`; return rerender(); }
       const seed = (Math.random() * 2 ** 32) >>> 0;
-      const start = { t: 'start', seed, format: ST.format, hack: ST.hack, names: [S.player_name || 'Host', o.name || 'Guest'], teams: [NET.team.map((m) => atLevel(m, fmt.level)), team] };
+      const start = { t: 'start', seed, format: ST.format, hack: ST.hack, rules: gameRules(), names: [S.player_name || 'Host', o.name || 'Guest'], teams: [NET.team.map((m) => atLevel(m, fmt.level)), team] };
       send(start); beginOnline(start);
     } else if (o.t === 'reject') {
       NET.status = `Your team doesn't fit the room's rules (${o.format}): ${(o.errors || [])[0] || ''}. Change your team and join again.`; rerender();
@@ -484,7 +507,7 @@ const KBUI = (() => {
     } else if (o.t === 'leave') { BT.netMsg = 'The other player left the battle.'; rerender(); }
   }
   function beginOnline(st) {
-    BT.fmt = fmtById(st.format); BT.names = st.names; BT.teams = st.teams; BT.seed = st.seed >>> 0;
+    BT.fmt = fmtById(st.format); BT.names = st.names; BT.teams = st.teams; BT.seed = st.seed >>> 0; BT.rules = st.rules || gameRules();
     if (BT.fmt.pick) { BT.order = [null, null]; BT.sel = [[], []]; if (BT.earlyPreview) BT.order[1 - BT.me] = BT.earlyPreview; ST.screen = 'preview'; rerender(); }
     else launch(BT.teams[0], BT.teams[1]);
   }
