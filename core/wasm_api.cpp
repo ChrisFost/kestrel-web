@@ -6,9 +6,10 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "../src/gb/gb.h"
-#include "../src/gba/gba.h"
-#include "../src/gb/name_typer.h"
+#include "../../src/gb/gb.h"
+#include "../../src/gba/gba.h"
+#include "../../src/gb/name_typer.h"
+#include "../../src/gb/gen1_assist.h"
 
 namespace {
 
@@ -33,6 +34,15 @@ std::vector<uint8_t> g_buf, g_out;
 int g_system = 0; // 1 = GB/GBC, 2 = GBA
 gb::NameTyper g_typer;
 uint8_t g_gb_keys = 0;
+std::unique_ptr<gen1::Assist> g_assist_p;
+#define g_assist (*g_assist_p)
+bool g_assist_on = false;
+std::string g_json;
+std::vector<uint32_t> g_map_rgba;
+// rewind: one snapshot every 8 frames, about 40 seconds
+std::deque<std::vector<uint8_t>> g_rewind;
+int g_rewind_tick = 0;
+const size_t kRewindMax = 300;
 
 }
 
@@ -43,7 +53,7 @@ EMSCRIPTEN_KEEPALIVE uint8_t* k_alloc(int n) { g_buf.assign(n, 0); return g_buf.
 // system: 1 = GB/GBC, 2 = GBA. Data must be in the k_alloc buffer. bios_len > 0: optional GBA BIOS follows the ROM.
 EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
     std::string err;
-    g_gb.reset(); g_gba.reset();
+    g_gb.reset(); g_gba.reset(); g_assist_on = false;
     std::vector<uint8_t> rom(g_buf.begin(), g_buf.begin() + len);
     if (system == 2) {
         std::vector<uint8_t> bios;
@@ -59,8 +69,11 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
         g_gb->set_link(&g_link);
         g_typer.configure(g_gb->cart.title());
         g_rgba.assign(gb::kWidth * gb::kHeight, 0);
+        g_assist_p.reset(new gen1::Assist());
+        g_assist_on = g_assist.attach(*g_gb);
     }
     g_system = system == 2 ? 2 : 1;
+    g_rewind.clear();
     return 1;
 }
 
@@ -92,7 +105,39 @@ EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
 
 EMSCRIPTEN_KEEPALIVE void k_run_frame() {
     if (g_gba) g_gba->run_frame();
-    else if (g_gb) { g_gb->set_buttons(g_typer.busy() ? g_typer.tick(*g_gb) : g_gb_keys); g_gb->run_frame(); }
+    else if (g_gb) {
+        g_gb->set_buttons(g_typer.busy() ? g_typer.tick(*g_gb) : g_gb_keys); g_gb->run_frame();
+        if (g_assist_on) g_assist.update(*g_gb);
+    }
+    if (!g_link.up && ++g_rewind_tick >= 8) {
+        g_rewind_tick = 0;
+        auto st = g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
+        if (!st.empty()) { g_rewind.push_back(std::move(st)); if (g_rewind.size() > kRewindMax) g_rewind.pop_front(); }
+    }
+}
+
+// Rewind one step (about 8 frames). Returns the steps left, or -1 when there is no history.
+EMSCRIPTEN_KEEPALIVE int k_rewind_step() {
+    if (g_rewind.empty() || g_link.up) return -1;
+    auto st = std::move(g_rewind.back()); g_rewind.pop_back();
+    if (g_gba) g_gba->load_state(st); else if (g_gb) g_gb->load_state(st);
+    if (g_gba) { g_gba->run_frame(); g_gba->samples().clear(); }
+    else if (g_gb) { g_gb->set_buttons(0); g_gb->run_frame(); g_gb->apu.samples().clear(); if (g_assist_on) g_assist.update(*g_gb); }
+    return (int)g_rewind.size();
+}
+
+// Gen 1 Pokémon assist: panels, guide path, mini-map (JSON for the UI)
+EMSCRIPTEN_KEEPALIVE int k_assist_ok() { return g_assist_on && g_gb ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE const char* k_assist_json() { g_json = g_assist_on ? g_assist.json() : "{\"ok\":false}"; return g_json.c_str(); }
+EMSCRIPTEN_KEEPALIVE void k_assist_guide(int on) { if (g_assist_p) g_assist.guide_on = on != 0; }
+EMSCRIPTEN_KEEPALIVE void k_assist_target(int dir) { if (g_assist_on) g_assist.cycle_target(dir); }
+// mini-map pixels as RGBA bytes (size from the JSON map w/h)
+EMSCRIPTEN_KEEPALIVE uint32_t* k_assist_map() {
+    if (!g_assist_on) return g_map_rgba.data();
+    const auto& px = g_assist.map_pixels();
+    g_map_rgba.resize(px.size());
+    for (size_t i = 0; i < px.size(); i++) { uint32_t c = px[i]; g_map_rgba[i] = 0xFF000000u | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF); }
+    return g_map_rgba.data();
 }
 
 // Pokémon Gen 1 naming screen: type letters with a keyboard
