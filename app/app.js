@@ -270,13 +270,13 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v19 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v20 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable
 const Link = {
   ws: null, host: false, up: false, code: '',
-  status(msg) { $('#link-status').textContent = msg; },
+  status(msg) { $('#link-status').textContent = msg; this.badge && this.badge(); },
   async relayUrl() { return (await setting('relay', '')) || ''; },
   async connect(host, code) {
     this.close();
@@ -326,8 +326,15 @@ const Link = {
   setUp(up) {
     this.up = up;
     if (Core) Core.m._k_link_state(up ? 1 : 0, this.host ? 1 : 0);
-    $('#link-badge').classList.toggle('hidden', !up);
+    this.badge();
     if (up) { this.status(`Connected (room ${this.code}). Talk to the Cable Club attendant.`); toast('Link cable connected'); }
+  },
+  // on-screen chip: LINKED (partner connected), WAITING (in a room, no partner yet), hidden = not linked
+  badge() {
+    const b = $('#link-badge'); const inRoom = !!this.want;
+    b.classList.toggle('hidden', !this.up && !inRoom);
+    b.classList.toggle('wait', !this.up && inRoom);
+    b.textContent = this.up ? 'LINKED ' + this.code : 'WAITING ' + (this.code || '');
   },
   pump() {
     if (!this.ws || !Core) return;

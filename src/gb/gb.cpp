@@ -358,12 +358,14 @@ void GameBoy::io_write(uint16_t a, uint8_t v) {
         sc_ = v & (cgb_ ? 0x83 : 0x81);
         if (link_ && link_->connected()) {
             serial_cycles_ = 0;
-            if ((v & 0x81) == 0x81) { link_->send('M', sb_); link_wait_reply_ = true; }
-            else if ((v & 0x81) == 0x80 && link_pending_ >= 0) {
+            // A partner's byte that arrived before this side armed is answered first, also when this
+            // side now wants to drive the clock itself (else both sides would wait for each other).
+            if ((v & 0x80) && link_pending_ >= 0) {
                 uint8_t in = (uint8_t)link_pending_; link_pending_ = -1;
                 link_->send('R', sb_);
                 serial_complete(in);
             }
+            else if ((v & 0x81) == 0x81) { link_->send('M', sb_); link_wait_reply_ = true; }
             return;
         }
         if ((v & 0x81) == 0x81) serial_cycles_ = (cgb_ && (v & 2)) ? 32 : 1024;

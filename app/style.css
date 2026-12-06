@@ -162,3 +162,5 @@ body.assist .pad { justify-content: space-around; }
 
 a.btn-like { text-decoration: none; color: inherit; text-align: center; }
 .kb-step a.btn-like.big, .kb-step label.btn-like.big { display: block; margin: 10px 0 6px; }
+
+.link-badge.wait { background: #a8751c; }
