@@ -19,7 +19,7 @@ PureRGB is built on the [pret/pokered](https://github.com/pret/pokered) disassem
 ## Make it
 
 You need **one** of these:
-- your own **Pokémon Blue** (USA/Europe, `.gb`, sha1 `d7037c83e1ae5b39bde3c30787637ba1d4c48ce2`) plus the official
+- your own **Pokémon Blue** (USA/Europe, `.gb`, CRC32 `d6da8a1a`, SHA-1 `d7037c83e1ae5b39bde3c30787637ba1d4c48ce2`) plus the official
   `Pokemon_PureBlue_v2.7.8.bps` from the link above, or
 - the official **PureBlue 2.7.8** `.gbc` (sha1 `2bda54862e47baa913ec270e7e73ac6e4143c0e8`).
 
