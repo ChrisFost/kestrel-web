@@ -123,7 +123,7 @@ const KBattle = (() => {
     B.sides = opts.sides.map((s, si) => ({ name: s.name, team: s.team.map((m, i) => prepMon(m, si, i)), active: [], screens: {} }));
     for (const s of B.sides) { for (let i = 0; i < n && i < s.team.length; i++) s.active.push(i); }
     B.log.push({ t: 'start' });
-    for (const s of B.sides) for (const i of s.active) say(B, `${s.name} sent out ${s.team[i].name}!`);
+    B.sides.forEach((s, si) => s.active.forEach((i, slot) => { B.log.push({ t: 'switch', side: si, slot, idx: i }); say(B, `${s.name} sent out ${s.team[i].name}!`); }));
     return B;
   }
   const say = (B, text, cls) => B.log.push({ t: 'msg', text, cls });
@@ -162,7 +162,7 @@ const KBattle = (() => {
     if (B.phase === 'replace') {
       choices.forEach((cs, si) => (cs || []).forEach((c) => {
         if (c.kind !== 'switch') return; const s = B.sides[si];
-        if (s.team[c.to]?.hp > 0 && !s.active.includes(c.to)) { s.active[c.slot] = c.to; resetVolatile(s.team[c.to]); say(B, `${s.name} sent out ${s.team[c.to].name}!`); }
+        if (s.team[c.to]?.hp > 0 && !s.active.includes(c.to)) { s.active[c.slot] = c.to; resetVolatile(s.team[c.to]); B.log.push({ t: 'switch', side: si, slot: c.slot, idx: c.to }); say(B, `${s.name} sent out ${s.team[c.to].name}!`); }
       }));
       B.phase = 'choose'; afterFaints(B); return;
     }
@@ -206,6 +206,7 @@ const KBattle = (() => {
     if (old) { say(B, `${s.name} withdrew ${old.name}.`); if (old.status === 'tox') old.status = 'psn'; old.tox = 0; resetVolatile(old); }
     for (const o of B.sides[1 - si].active.map((i) => B.sides[1 - si].team[i]).filter(Boolean)) if (o.v.trapBy === old) { o.v.trapBy = null; o.v.trapTurns = 0; }
     s.active[slot] = to; resetVolatile(s.team[to]);
+    B.log.push({ t: 'switch', side: si, slot, idx: to });
     say(B, `${s.name} sent out ${s.team[to].name}!`);
   }
   function foesOf(B, m) { return B.sides[1 - m.side].active.map((i) => i >= 0 ? B.sides[1 - m.side].team[i] : null).filter(alive); }
@@ -265,7 +266,7 @@ const KBattle = (() => {
     const f = fxOf(used);
     // two-turn moves: first turn
     if (f.charge && !m.v.charge) {
-      say(B, `${label(B, m)} used ${used.name}!`); say(B, `${m.name} ${f.charge}!`);
+      B.log.push({ t: 'use', side: m.side, idx: m.idx, type: used.type }); say(B, `${label(B, m)} used ${used.name}!`); say(B, `${m.name} ${f.charge}!`);
       m.v.charge = { move: mvIdx, target: a.c.target }; if (f.hide) m.v.hide = 1; return;
     }
     if (m.v.charge) { m.v.charge = null; m.v.hide = 0; }
@@ -276,6 +277,7 @@ const KBattle = (() => {
       const t = foesOf(B, m)[0]; if (!t || !dmg) { say(B, 'But it failed!'); return; }
       hurt(B, t, dmg, m); return;
     }
+    B.log.push({ t: 'use', side: m.side, idx: m.idx, type: used.type });
     say(B, `${label(B, m)} used ${used.name}!`);
     m.v.lastMove = used;
     for (const t of foesOf(B, m)) t.v.lastSeenMove = used;
@@ -287,7 +289,7 @@ const KBattle = (() => {
     if (!targets.length) { say(B, 'But there was no target...'); return; }
     let hitAny = false;
     for (const t of targets) { if (!alive(m)) break; if (useOn(B, m, t, used, f, spread)) hitAny = true; }
-    if (f.boom) { m.hp = 0; say(B, `${m.name} fainted!`, 'faint'); }
+    if (f.boom) { m.hp = 0; B.log.push({ t: 'hp', side: m.side, idx: m.idx, hp: 0 }); B.log.push({ t: 'faint', side: m.side, idx: m.idx }); say(B, `${label(B, m)} fainted!`, 'faint'); }
     finishRampage(B, m);
     if (f.recharge && hitAny && targets.some(alive)) m.v.recharge = 1; // Gen 1: no recharge after a KO
   }
@@ -351,7 +353,7 @@ const KBattle = (() => {
     }
     if (hits > 1) say(B, `Hit ${n} time(s)!`);
     if (!f.fixed) { if (eff > 1) say(B, `It's super effective!`); else if (eff < 1) say(B, `It's not very effective...`); }
-    for (const x of B.defer) say(B, `${label(B, x)} fainted!`, 'faint'); B.defer = null;
+    for (const x of B.defer) { B.log.push({ t: 'faint', side: x.side, idx: x.idx }); say(B, `${label(B, x)} fainted!`, 'faint'); } B.defer = null;
     if (f.drain && total) { const h = Math.max(1, Math.floor(total / 2)); heal(B, m, h); say(B, `${m.name} drained ${t.name}'s energy.`); }
     if (f.recoil && total && alive(m)) { hurt(B, m, Math.max(1, Math.floor(total / f.recoil))); say(B, `${m.name} is hit with recoil!`); }
     if (type === 'FIRE' && t.status === 'frz' && alive(t)) { t.status = ''; say(B, `${t.name} thawed out!`); }
@@ -398,8 +400,8 @@ const KBattle = (() => {
     const d = Math.min(t.hp, dmg); t.hp -= d;
     if (src && src !== t && cat === 'physical') t.v.lastPhysTaken = d;
     if (t.v.bide) t.v.bide.dmg += d;
-    B.log.push({ t: 'hp', side: t.side, idx: t.idx, hp: t.hp });
-    if (t.hp <= 0) { if (B.defer) B.defer.push(t); else say(B, `${label(B, t)} fainted!`, 'faint'); t.v = {}; }
+    B.log.push({ t: 'hp', side: t.side, idx: t.idx, hp: t.hp, hit: !!(src && src !== t) });
+    if (t.hp <= 0) { if (B.defer) B.defer.push(t); else { B.log.push({ t: 'faint', side: t.side, idx: t.idx }); say(B, `${label(B, t)} fainted!`, 'faint'); } t.v = {}; }
   }
   function heal(B, m, h) { const d = Math.min(m.maxhp - m.hp, h); m.hp += d; B.log.push({ t: 'hp', side: m.side, idx: m.idx, hp: m.hp }); return d; }
   function setStatus(B, t, st, quiet) {

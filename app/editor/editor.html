@@ -76,6 +76,35 @@
   .mvgrid { display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:6px; }
   .mv, .sw { text-align:left; display:flex; flex-direction:column; padding:8px 9px; } .mv:disabled { opacity:.4; }
   details summary { cursor:pointer; color:var(--dim); margin:4px 0; }
+  .gwrap { max-width:520px; margin:6px auto; }
+  .gscene { position:relative; aspect-ratio:160/104; background:#f8f8f0; border:3px solid #202020; border-bottom:none; border-radius:8px 8px 0 0; overflow:hidden; color:#181818; font:700 13px/1.15 ui-monospace,Menlo,Consolas,monospace; text-transform:uppercase; }
+  .gscene::before, .gscene::after { content:''; position:absolute; border-radius:50%; background:#d8d8c8; }
+  .gscene::before { right:4%; top:40%; width:42%; height:9%; } .gscene::after { left:2%; bottom:3%; width:46%; height:10%; }
+  .gspr { position:absolute; z-index:1; display:flex; align-items:flex-end; justify-content:center; }
+  .gspr img { width:100%; image-rendering:pixelated; display:block; }
+  .gspr.front { right:6%; top:3%; width:34%; } .gspr.back { left:5%; bottom:4%; width:40%; }
+  .gspr.front.n2.s0 { right:28%; width:26%; top:6%; } .gspr.front.n2.s1 { right:2%; width:26%; top:1%; }
+  .gspr.back.n2.s0 { left:1%; width:30%; } .gspr.back.n2.s1 { left:28%; width:30%; bottom:2%; }
+  .gph { width:70%; aspect-ratio:1; border-radius:50%; background:#c8c8b8; display:flex; align-items:center; justify-content:center; font-size:10px; text-align:center; }
+  .ginfo { position:absolute; z-index:2; width:46%; padding:2px 6px 3px; border-left:3px solid #202020; border-bottom:3px solid #202020; border-radius:0 0 0 6px; background:rgba(248,248,240,.85); }
+  .ginfo.foe { left:3%; top:4%; } .ginfo.mine { right:3%; bottom:6%; border-left:none; border-right:3px solid #202020; border-radius:0 0 6px 0; text-align:right; }
+  .ginfo.foe.n2.s1 { top:30%; } .ginfo.mine.n2.s0 { bottom:33%; } .ginfo.n2 { width:42%; font-size:11px; }
+  .gname { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .gline { min-height:1.1em; }
+  .gst { background:#202020; color:#f8f8f0; padding:0 4px; border-radius:3px; font-size:11px; }
+  .ghp { display:flex; align-items:center; gap:4px; } .ghp b { font-size:10px; color:#e8a000; background:#202020; padding:0 3px; border-radius:3px; }
+  .gbar { flex:1; height:7px; border:2px solid #202020; border-radius:5px; background:#fff; overflow:hidden; } .gbar i { display:block; height:100%; }
+  .gnum { font-size:12px; margin-top:1px; }
+  .gballs { position:absolute; z-index:2; font-size:0; } .gballs.foe { left:4%; top:-1px; } .gballs.mine { right:4%; bottom:1px; }
+  .gballs i { display:inline-block; width:7px; height:7px; border-radius:50%; margin:0 1px; border:1px solid #202020; } .gballs .ok { background:#e04040; } .gballs .sick { background:#e0b000; } .gballs .out { background:#888; }
+  .gtext { background:#f8f8f0; color:#181818; border:3px solid #202020; outline:3px solid #f8f8f0; outline-offset:-7px; box-shadow:inset 0 0 0 5px #202020; border-radius:0 0 8px 8px; min-height:66px; padding:14px 16px; font:700 15px/1.45 ui-monospace,Menlo,Consolas,monospace; text-transform:uppercase; cursor:pointer; }
+  .gspr.gone { visibility:hidden; }
+  .gspr.enter { animation:genter .38s ease-out; } @keyframes genter { from { transform:scale(.2); opacity:0; } to { transform:none; opacity:1; } }
+  .gspr.lunge-up { animation:glu .3s; } @keyframes glu { 50% { transform:translate(12%,-8%); } }
+  .gspr.lunge-down { animation:gld .3s; } @keyframes gld { 50% { transform:translate(-12%,8%); } }
+  .gspr.blink { animation:gbl .42s steps(1); } @keyframes gbl { 0%,40%,80% { opacity:0; } 20%,60%,100% { opacity:1; } }
+  .gspr.drop { animation:gdr .52s ease-in forwards; } @keyframes gdr { to { transform:translateY(80%); opacity:0; clip-path:inset(0 0 100% 0); } }
+  .gscene.shake { animation:gsh .26s; } @keyframes gsh { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
+  .glog summary { margin-top:8px; } .linkish { color:var(--acc); text-decoration:underline; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -97,13 +126,14 @@
 
 <script src="gen1layout.js"></script>
 <script src="gen1save.js"></script>
+<script src="gen1pic.js"></script>
 <script src="battle-engine.js"></script>
 <script src="battle.js"></script>
 <script>
 // The PC editor server may not have the battle files yet: load them from the Kestrel web app instead.
 if (typeof KBattle === 'undefined') {
   const base = 'https://chrisfost.github.io/kestrel-web/editor/';
-  for (const f of ['battle-engine.js', 'battle.js']) { const el = document.createElement('script'); el.src = base + f; el.async = false; el.onload = () => { if (typeof KBUI !== 'undefined' && TAB === 'battle') render(); }; document.head.appendChild(el); }
+  for (const f of ['gen1pic.js', 'battle-engine.js', 'battle.js']) { const el = document.createElement('script'); el.src = base + f; el.async = false; el.onload = () => { if (typeof KBUI !== 'undefined' && TAB === 'battle') render(); }; document.head.appendChild(el); }
 }
 </script>
 <script>
@@ -142,7 +172,7 @@ function speciesItems() {
 }
 function moveItems() {
   return Object.entries(D.moves).sort((a,b) => a[1].name.localeCompare(b[1].name)).map(([id,m]) => {
-    const t = m.type.replace('_TYPE',''), acc = m.acc ? Math.round(m.acc * 100 / 255) + '%' : '-';
+    const t = m.type.replace('_TYPE',''), acc = m.acc ? m.acc + '%' : '-';
     return {v: +id, label: m.name, group: t, sub: `${cap(t)} · power ${m.power || '-'} · acc ${acc} · ${m.pp} PP`, key: `${m.name} ${t}`.toLowerCase()};
   });
 }

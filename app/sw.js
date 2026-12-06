@@ -1,8 +1,8 @@
 // Offline cache for the app shell. Game files and saves live in IndexedDB, never here.
-const VERSION = 'kestrel-v24';
+const VERSION = 'kestrel-v25';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'zip.js', 'audio-worklet.js', 'kestrel-core.js', 'kestrel-core.wasm',
   'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'cheats/index.json', 'cheats/pureblue.cht', 'config.js',
-  'editor/editor.html', 'editor/gen1save.js', 'editor/gen1layout.js', 'editor/battle-engine.js', 'editor/battle.js',
+  'editor/editor.html', 'editor/gen1save.js', 'editor/gen1layout.js', 'editor/gen1pic.js', 'editor/battle-engine.js', 'editor/battle.js',
   'patches/kestrelblue.js', 'patches/kestrel-blue.ips', 'patches/kestrel-blue-classic.ips'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

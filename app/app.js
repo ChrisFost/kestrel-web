@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v24 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v25 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable
@@ -763,6 +763,7 @@ window.KestrelEditorBackend = {
   async data() { return JSON.parse(Core.m.UTF8ToString(Core.m._k_editor_data())); },
   async read() { const p = Core.m._k_live_get(); return Core.out(p); },
   async apply(bytes) { const msg = Core.m.UTF8ToString(Core.m._k_live_put(Core.bytesIn(bytes))); if (!msg) Player.flushSave(true); return { ok: !msg, msg }; },
+  async rom() { const r = Player.game && await DB.get('roms', Player.game.id); return r ? new Uint8Array(r) : null; },
   close() { closeSheets(); Player.resume(); },
 };
 const Editor = {
