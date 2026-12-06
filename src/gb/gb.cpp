@@ -34,6 +34,13 @@ void GameBoy::find_block_routine() {
         int i = 0; while (i < n && (sig[i] < 0 || rom[a + i] == sig[i])) i++;
         if (i == n) { blk_addr_ = (uint16_t)a; break; }
     }
+    // The serial interrupt handler: ldh a,[rSB] / ldh [hSerialReceiveData],a / ldh a,[hSerialSendData] / ldh [rSB],a.
+    // A real block exchange runs it for every byte, so afterwards hSerialReceiveData holds the block's
+    // last byte. The shortcut must leave the same value: otherwise an old menu byte ($6x) stays there
+    // and the first battle turn reads it as the partner's move.
+    blk_hrecv_ = blk_hsend_ = -1;
+    for (int a = 0x40; a + 8 < 0x4000 && a + 8 < (int)rom.size(); a++)
+        if (rom[a] == 0xF0 && rom[a + 1] == 0x01 && rom[a + 2] == 0xE0 && rom[a + 4] == 0xF0 && rom[a + 6] == 0xE0 && rom[a + 7] == 0x01) { blk_hrecv_ = rom[a + 3]; blk_hsend_ = rom[a + 5]; break; }
 }
 
 bool GameBoy::link_block_step() {
@@ -51,7 +58,12 @@ bool GameBoy::link_block_step() {
     uint16_t nhl = (uint16_t)(hl + bc), nde = (uint16_t)(de + bc);
     r_.h = nhl >> 8; r_.l = nhl & 0xFF; r_.d = nde >> 8; r_.e = nde & 0xFF; r_.b = r_.c = 0; r_.a = 0; r_.f = 0x80;
     r_.pc = (uint16_t)(bus_read(r_.sp) | bus_read((uint16_t)(r_.sp + 1)) << 8); r_.sp += 2;
-    (void)last;
+    if (bc && blk_hrecv_ >= 0) {
+        const uint8_t mine = bus_read((uint16_t)(hl + bc - 1));
+        bus_write((uint16_t)(0xFF00 | blk_hrecv_), last);
+        bus_write((uint16_t)(0xFF00 | blk_hsend_), mine);
+        sb_ = mine;
+    }
     blk_sent_ = false;
     return true;
 }

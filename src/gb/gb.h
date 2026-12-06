@@ -126,7 +126,7 @@ private:
     LinkPort* link_ = nullptr; bool link_wait_reply_ = false; int link_pending_ = -1; uint64_t link_last_poll_ = 0; uint64_t link_master_due_ = 0; int link_stall_frames_ = 0; uint64_t link_last_ext_arm_ = 0, link_last_ready_note_ = 0, link_peer_ready_until_ = 0;
     // Block transfers (Pokémon Gen 1 Serial_ExchangeBytes): whole buffers in one message.
     uint16_t blk_addr_ = 0; bool blk_k_sent_ = false, blk_peer_ok_ = false, blk_sent_ = false;
-    std::vector<uint8_t> blk_in_; int blk_in_len_ = -1, blk_hdr_ = 0; std::deque<std::vector<uint8_t>> blk_ready_; int blk_wait_frames_ = 0; uint8_t blk_hl0_ = 0xFD; bool link_role_master_ = false;
+    std::vector<uint8_t> blk_in_; int blk_in_len_ = -1, blk_hdr_ = 0; std::deque<std::vector<uint8_t>> blk_ready_; int blk_wait_frames_ = 0; uint8_t blk_hl0_ = 0xFD; bool link_role_master_ = false; int blk_hrecv_ = -1, blk_hsend_ = -1; // the game's HRAM copies of the last link byte (its serial interrupt keeps them)
     bool link_block_step();  // at the routine's entry; false = wait for the partner's block
     void find_block_routine();
     void serial_complete(uint8_t in);
