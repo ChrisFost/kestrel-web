@@ -270,7 +270,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v21 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v22 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable
@@ -708,6 +708,7 @@ const TOOLS = [
   { name: 'Edit item bag', keys: 'edit bag item items add give inventory balls potions', tab: 'bag' },
   { name: 'Edit PC items', keys: 'pc items storage edit', tab: 'pc' },
   { name: 'Trainer: money, coins, badges, names', keys: 'money cash coins badges trainer name rival id edit', tab: 'trainer' },
+  { name: 'Battle: rule sets, vs computer, 2 players, room code', keys: 'battle fight vs versus pvp link rules doubles vgc little cup legendary', tab: 'battle' },
   { name: 'Pokédex: seen / owned', keys: 'pokedex pokédex dex seen owned caught complete', tab: 'dex' },
 ];
 
@@ -957,6 +958,7 @@ $('#menu-sheet').addEventListener('click', async (e) => {
   else if (act === 'guide') { await Assist.toggleGuide(); e.target.textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); }
   else if (act === 'panels') Assist.open();
   else if (act === 'editor') Editor.open('party');
+  else if (act === 'battle') Editor.open('battle');
   else if (act === 'profiles') ProfileUI.open();
   else if (act === 'sound') { Audio.enabled = !Audio.enabled; Audio.clear(); e.target.textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); }
   else if (act === 'export-save') exportSave(Player.game);
