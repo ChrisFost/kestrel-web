@@ -23,7 +23,7 @@ input, select { font: inherit; color: var(--text); background: #11131a; border: 
 .icon-btn { padding: 8px 12px; font-size: 20px; }
 .hint { margin: 0 16px 8px; padding: 10px 12px; background: #2a2218; border: 1px solid #5a4020; border-radius: 12px; font-size: 14px; }
 .games { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px calc(var(--safe-r) + 12px) 12px calc(var(--safe-l) + 12px);
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; }
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; grid-auto-rows: max-content; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px; min-height: 120px;
   display: flex; flex-direction: column; justify-content: space-between; }
 .card .name { font-weight: 600; font-size: 16px; line-height: 1.2; word-break: break-word; }
@@ -155,3 +155,4 @@ body.assist .pad { justify-content: space-around; }
 .btn-like.big { display: block; text-align: center; margin: 10px 0; padding: 14px; font-weight: 700; }
 .setup-log { font-size: 14px; line-height: 1.6; max-height: 30vh; overflow-y: auto; margin: 8px 0; }
 .tip { background: #22262c; border-radius: 8px; padding: 8px 10px; }
+.card .about { font-size: 13px; color: var(--text); opacity: .85; margin-top: 4px; line-height: 1.35; }

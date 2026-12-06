@@ -709,6 +709,13 @@ $('#profile-sheet').addEventListener('click', async (e) => {
 });
 
 // ------------------------------------------------------------------ library
+// one-line descriptions for the Pokémon Blue family (by the file's SHA-1)
+const GAME_ABOUT = {
+  'd7037c83e1ae5b39bde3c30787637ba1d4c48ce2': 'Original 1998 game, untouched.',
+  '2bda54862e47baa913ec270e7e73ac6e4143c0e8': 'Fan remaster: all 151, better moves, fixes, color. Classic type-based split.',
+  '04e1406ea14a723e40d1d4cf12d5833d4009aaf5': 'PureBlue + Ultra Ball fix. Classic type-based split.',
+  '9a759ebe7d29794b6b050524cfc8c8eef49b945d': 'Recommended. PureBlue + Ultra Ball fix + per-move physical/special split.',
+};
 const Library = {
   current: null,
   async render() {
@@ -723,7 +730,8 @@ const Library = {
       top.append(badge, nm);
       const meta = document.createElement('div'); meta.className = 'meta';
       meta.textContent = g.played ? 'Played ' + new Date(g.played).toLocaleDateString() : 'Not played yet';
-      c.append(top, meta);
+      const about = GAME_ABOUT[g.id];
+      if (about) { const d = document.createElement('div'); d.className = 'about'; d.textContent = about; c.append(top, d, meta); } else c.append(top, meta);
       let pressTimer = 0, long = false;
       c.addEventListener('touchstart', () => { long = false; pressTimer = setTimeout(() => { long = true; this.sheet(g); }, 500); }, { passive: true });
       c.addEventListener('touchend', () => clearTimeout(pressTimer));
