@@ -40,6 +40,30 @@ const DB = {
 const setting = async (k, d) => { const v = await DB.get('settings', k); return v === undefined ? d : v; };
 const setSetting = (k, v) => DB.put('settings', v, k);
 
+// ------------------------------------------------------------------ profiles (per game: own save, states, cheats)
+const Profiles = {
+  async list(g) { return await setting('profiles:' + g.id, [{ name: 'Player 1', key: '' }]); },
+  async current(g) {
+    const l = await this.list(g); const k = await setting('profile:' + g.id, '');
+    return l.find((p) => p.key === k) || l[0];
+  },
+  async setCurrent(g, key) { await setSetting('profile:' + g.id, key); },
+  async saveKey(g) { const p = await this.current(g); return p.key ? g.id + '@' + p.key : g.id; },
+  async add(g, name) {
+    const l = await this.list(g); const key = 'p' + Date.now().toString(36);
+    l.push({ name, key }); await setSetting('profiles:' + g.id, l); return key;
+  },
+  async rename(g, key, name) { const l = await this.list(g); const p = l.find((x) => x.key === key); if (p) p.name = name; await setSetting('profiles:' + g.id, l); },
+  async remove(g, key) {
+    let l = await this.list(g); if (l.length <= 1) return false;
+    l = l.filter((x) => x.key !== key); await setSetting('profiles:' + g.id, l);
+    const sk = key ? g.id + '@' + key : g.id;
+    await DB.del('saves', sk); for (let s = 1; s <= 5; s++) await DB.del('states', sk + ':' + s);
+    if ((await setting('profile:' + g.id, '')) === key) await this.setCurrent(g, l[0].key);
+    return true;
+  },
+};
+
 // ------------------------------------------------------------------ helpers
 async function sha1hex(buf) {
   const h = await crypto.subtle.digest('SHA-1', buf);
@@ -156,7 +180,7 @@ const Pad = {
     const pad = $('#pad');
     const update = (e) => {
       e.preventDefault();
-      let k = 0; let ff = false;
+      let k = 0; let ff = false; let rew = false;
       for (const t of e.touches) {
         const el = document.elementFromPoint(t.clientX, t.clientY);
         if (!el) continue;
@@ -177,9 +201,10 @@ const Pad = {
         const b = el.closest('[data-key]');
         if (b) k |= +b.dataset.key;
         if (el.closest('#btn-ff')) ff = true;
+        if (el.closest('#btn-rew')) rew = true;
       }
       if (k & ~this.touchKeys && this.click) this.tick();
-      this.touchKeys = k; this.ff = ff;
+      this.touchKeys = k; this.ff = ff; this.rewind = rew;
       this.render();
     };
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) pad.addEventListener(ev, update, { passive: false });
@@ -200,8 +225,8 @@ const Pad = {
         if (e.key.length === 1) { Core.m._k_name_type(e.key.charCodeAt(0)); e.preventDefault(); return; }
         if (e.key === 'Backspace') { Core.m._k_name_back(); e.preventDefault(); return; }
         return;
-      } if (map[e.key]) { this.kbKeys |= map[e.key]; e.preventDefault(); } if (e.key === 'Tab') { this.ff = true; e.preventDefault(); } this.render(); });
-    window.addEventListener('keyup', (e) => { if (map[e.key]) this.kbKeys &= ~map[e.key]; if (e.key === 'Tab') this.ff = false; this.render(); });
+      } if (map[e.key]) { this.kbKeys |= map[e.key]; e.preventDefault(); } if (e.key === 'Tab') { this.ff = true; e.preventDefault(); } if (e.key === 'r') this.rewind = true; if (e.key === 'g') Assist.toggleGuide(); this.render(); });
+    window.addEventListener('keyup', (e) => { if (map[e.key]) this.kbKeys &= ~map[e.key]; if (e.key === 'Tab') this.ff = false; if (e.key === 'r') this.rewind = false; this.render(); });
     // gamepads
     window.addEventListener('gamepadconnected', () => toast('Controller connected'));
   },
@@ -234,6 +259,7 @@ const Pad = {
     d.classList.toggle('up', !!(k & KEY.UP)); d.classList.toggle('down', !!(k & KEY.DOWN));
     d.classList.toggle('left', !!(k & KEY.LEFT)); d.classList.toggle('right', !!(k & KEY.RIGHT));
     $('#btn-ff').classList.toggle('on', this.ff);
+    $('#btn-rew').classList.toggle('on', !!this.rewind);
   },
 };
 
@@ -315,7 +341,7 @@ const Cheats = {
         }
       } catch (e) { /* offline without cache */ }
     }
-    this.enabled = await setting('cheats:' + game.id, []);
+    this.enabled = await setting('cheats:' + await Profiles.saveKey(game), []);
     this.apply();
   },
   apply() {
@@ -338,7 +364,7 @@ const Cheats = {
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = this.enabled.includes(c.name);
       cb.onchange = async () => {
         this.enabled = cb.checked ? [...this.enabled, c.name] : this.enabled.filter((x) => x !== c.name);
-        await setSetting('cheats:' + Player.game.id, this.enabled);
+        await setSetting('cheats:' + Player.skey, this.enabled);
         const n = this.apply(); toast(n ? `${n} cheat(s) on` : 'Cheats off');
       };
       const nm = document.createElement('span'); nm.textContent = c.name;
@@ -351,7 +377,8 @@ const Cheats = {
 // ------------------------------------------------------------------ player
 const Player = {
   game: null, running: false, raf: 0, last: 0, acc: 0, ctx2d: null, img: null, w: 160, h: 144,
-  saveTimer: 0, slot: 1, naming: false, nameTick: 0,
+  saveTimer: 0, slot: 1, naming: false, nameTick: 0, skey: '', profile: '', rewinding: false,
+  thumb() { try { return $('#screen').toDataURL('image/png'); } catch (e) { return null; } },
   async start(game) {
     await Audio.init();
     await loadCore();
@@ -361,7 +388,9 @@ const Player = {
     if (game.system === 'gba') { const b = await setting('gba-bios', null); if (b) bios = new Uint8Array(b); }
     if (!Core.load(new Uint8Array(rom), game.system, bios)) { alert('Kestrel could not start this file.'); return; }
     Core.m._k_set_rate(Audio.rate());
-    const sav = await DB.get('saves', game.id);
+    this.skey = await Profiles.saveKey(game);
+    this.profile = (await Profiles.current(game)).name;
+    const sav = await DB.get('saves', this.skey);
     if (sav && Core.m._k_has_save()) Core.setSave(new Uint8Array(sav.data));
     this.game = game;
     game.played = Date.now(); await DB.put('games', game);
@@ -372,8 +401,10 @@ const Player = {
     document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' ? 'visible' : 'hidden');
     $('#library').classList.add('hidden'); $('#player').classList.remove('hidden');
     $('#menu-title').textContent = game.name;
+    $('#play-title').textContent = game.name + (this.profile && this.profile !== 'Player 1' ? '  ·  ' + this.profile : '');
     this.layout();
     await Cheats.forGame(game);
+    Assist.start();
     if (Link.up) Core.m._k_link_state(1, Link.host ? 1 : 0);
     Audio.clear();
     this.resume();
@@ -384,10 +415,12 @@ const Player = {
     const wrap = $('#screen-wrap'), cv = $('#screen');
     const land = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
     const W = window.innerWidth, H = window.innerHeight;
-    let maxW = W, maxH = land ? H : H * 0.48;
+    let maxW = W, maxH = land ? H : H * (Assist.ok ? 0.44 : 0.48);
     let s = Math.min(maxW / this.w, maxH / this.h);
     if (s >= 2) s = Math.floor(s * 2) / 2; // crisp-ish
     cv.style.width = Math.floor(this.w * s) + 'px'; cv.style.height = Math.floor(this.h * s) + 'px';
+    const ov = $('#overlay'); ov.style.width = cv.style.width; ov.style.height = cv.style.height;
+    this.scale = s;
     wrap.style.height = land ? '' : Math.floor(this.h * s + 8) + 'px';
   },
   resume() {
@@ -407,6 +440,18 @@ const Player = {
       }
       let n = Math.min(Math.floor(this.acc), ff ? 8 : 3);
       this.acc -= Math.floor(this.acc);
+      if (this.rewinding || Pad.rewind) {
+        if (n > 0) {
+          const left = Core.m._k_rewind_step();
+          Core.m._k_audio_clear(); Audio.clear();
+          if (left < 0) toast('No more rewind history'); else if (left % 8 === 0) toast('Rewinding… ' + Math.round(left * 8 / 60) + ' s left', 700);
+          const fp = Core.m._k_frame();
+          this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
+          this.ctx2d.putImageData(this.img, 0, 0);
+          Assist.tick(true);
+        }
+        return;
+      }
       if (n > 0) {
         Core.m._k_set_keys(Pad.poll());
         for (let i = 0; i < n; i++) {
@@ -425,6 +470,7 @@ const Player = {
         const fp = Core.m._k_frame();
         this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
         this.ctx2d.putImageData(this.img, 0, 0);
+        Assist.tick(false);
       }
     };
     this.raf = requestAnimationFrame(loop);
@@ -434,7 +480,7 @@ const Player = {
     if (!this.game || !Core || !Core.m._k_has_save()) return;
     if (!force && !Core.m._k_save_dirty()) return;
     const data = Core.save();
-    await DB.put('saves', { data: data.buffer, updated: Date.now() }, this.game.id);
+    await DB.put('saves', { data: data.buffer, updated: Date.now() }, this.skey);
   },
   async quit() {
     this.pause();
@@ -447,11 +493,11 @@ const Player = {
   async saveState() {
     const st = Core.state();
     if (!st.length) { toast('Save states are not available for this system yet'); return; }
-    await DB.put('states', { data: st.buffer, updated: Date.now() }, this.game.id + ':' + this.slot);
+    await DB.put('states', { data: st.buffer, updated: Date.now(), thumb: this.thumb() }, this.skey + ':' + this.slot);
     toast('Saved state ' + this.slot);
   },
   async loadState() {
-    const st = await DB.get('states', this.game.id + ':' + this.slot);
+    const st = await DB.get('states', this.skey + ':' + this.slot);
     if (!st) { toast('No state in slot ' + this.slot); return; }
     toast(Core.setState(new Uint8Array(st.data)) ? 'Loaded state ' + this.slot : 'That state could not be loaded');
     Audio.clear();
@@ -475,6 +521,153 @@ $('#type-input').addEventListener('beforeinput', (e) => {
   e.preventDefault();
 });
 $('#type-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { Core.m._k_name_done(); e.target.blur(); e.preventDefault(); } });
+
+// ------------------------------------------------------------------ Gen 1 Pokémon assist (panels, guide path, move card)
+const hex = (c) => '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6);
+const Assist = {
+  ok: false, data: null, frame: 0, guide: true, tab: 'main', mapSerial: -1, mapCanvas: null,
+  async start() {
+    this.ok = !!(Core && Core.m._k_assist_ok());
+    this.guide = await setting('guide', true);
+    if (this.ok) Core.m._k_assist_guide(this.guide ? 1 : 0);
+    document.body.classList.toggle('assist', this.ok);
+    $('#info-strip').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=guide]').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=panels]').classList.toggle('hidden', !this.ok);
+    this.data = null; this.mapSerial = -1; this.clearOverlay();
+    Player.layout();
+  },
+  async toggleGuide() {
+    if (!this.ok) return;
+    this.guide = !this.guide; await setSetting('guide', this.guide);
+    Core.m._k_assist_guide(this.guide ? 1 : 0);
+    toast(this.guide ? 'Guide path on' : 'Guide path off');
+    if (!this.guide) this.clearOverlay();
+  },
+  tick(force) {
+    if (!this.ok || (!force && ++this.frame % 8 !== 0)) return;
+    try { this.data = JSON.parse(Core.m.UTF8ToString(Core.m._k_assist_json())); } catch (e) { return; }
+    this.drawOverlay(); this.renderStrip();
+    if (!$('#panels-sheet').classList.contains('hidden')) this.renderPanels();
+  },
+  clearOverlay() { const c = $('#overlay'); c.getContext('2d').clearRect(0, 0, c.width, c.height); },
+  drawOverlay() {
+    const d = this.data, c = $('#overlay'), x = c.getContext('2d');
+    const S = c.width / Player.w;
+    x.clearRect(0, 0, c.width, c.height);
+    if (!d || !d.ok || !this.guide || d.battle || !d.overlay_ok) return;
+    for (const [px, py] of d.overlay) {
+      x.fillStyle = 'rgba(48,32,0,0.7)'; x.fillRect(px * S - 7, py * S - 7, 14, 14);
+      x.fillStyle = '#ffd84a'; x.fillRect(px * S - 5, py * S - 5, 10, 10);
+    }
+    const [tx, ty] = d.target;
+    if (tx >= 0 && ty >= 0 && tx < Player.w && ty < Player.h) { x.strokeStyle = '#ff5a78'; x.lineWidth = 4; x.strokeRect(tx * S - 26, ty * S - 26, 52, 52); }
+  },
+  lineHTML(l) {
+    const span = (t, c) => `<span style="color:${hex(c)}">${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
+    let h = l.s.map(([t, c]) => span(t, c)).join('') || '&nbsp;';
+    if (l.bar !== undefined) h += `<div class="bar"><i style="width:${Math.round(l.bar * 100)}%;background:${hex(l.barc)}"></i></div>`;
+    return `<div class="pl">${h}</div>`;
+  },
+  panelHTML(p, title = true) {
+    if (!p || !p.lines || !p.lines.length) return '';
+    return `<div class="pcard" style="border-top-color:${hex(p.accent)}">` + (title ? `<div class="pt" style="color:${hex(p.accent)}">${p.title}</div>` : '') + p.lines.map((l) => this.lineHTML(l)).join('') + '</div>';
+  },
+  renderStrip() {
+    const d = this.data, el = $('#info-strip');
+    if (!d || !d.ok) { el.innerHTML = ''; return; }
+    let h = '';
+    if (d.battle) h = d.panels.card.lines.length ? this.panelHTML(d.panels.card, false) : '<div class="pl dim">Open FIGHT to see the move under the cursor. Tap for the full battle panel.</div>';
+    else if (this.guide) h = this.panelHTML({ ...d.panels.guide, lines: d.panels.guide.lines.filter((l) => !/^G: path|^ *Shift\+T/.test((l.s[0] || [''])[0])).slice(0, 6) }, false);
+    else h = '<div class="pl dim">Guide is off. Tap ☰ for panels.</div>';
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+  },
+  renderPanels() {
+    const d = this.data; if (!d || !d.ok) return;
+    const P = d.panels, t = this.tab;
+    let h = '';
+    if (t === 'main') h = this.panelHTML(d.battle ? P.battle : P.party);
+    else if (t === 'guide') h = this.panelHTML({ ...P.guide, lines: P.guide.lines.filter((l) => !/^G: path|^ *Shift\+T/.test((l.s[0] || [''])[0])) }) + '<canvas id="minimap"></canvas><div class="row"><button data-act="tgt-prev">◀ Target</button><button data-act="tgt-reset">Suggested</button><button data-act="tgt-next">Target ▶</button></div>';
+    else if (t === 'area') h = this.panelHTML(P.area);
+    else if (t === 'dex') h = this.panelHTML(P.dex);
+    const box = $('#panels-body');
+    if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
+    if (t === 'guide') this.drawMinimap();
+  },
+  drawMinimap() {
+    const d = this.data, cv = $('#minimap'); if (!cv || !d.map.w) return;
+    const m = Core.m;
+    if (this.mapSerial !== d.map.serial || !this.mapCanvas) {
+      const p = m._k_assist_map();
+      this.mapCanvas = document.createElement('canvas'); this.mapCanvas.width = d.map.w; this.mapCanvas.height = d.map.h;
+      const ctx = this.mapCanvas.getContext('2d'), img = ctx.createImageData(d.map.w, d.map.h);
+      img.data.set(m.HEAPU8.subarray(p, p + d.map.w * d.map.h * 4)); ctx.putImageData(img, 0, 0);
+      this.mapSerial = d.map.serial;
+    }
+    const W = cv.clientWidth || 320, H = Math.round(W * 0.75);
+    cv.width = W * 2; cv.height = H * 2; const x = cv.getContext('2d'); x.imageSmoothingEnabled = false;
+    const cell = Math.max(10, Math.min(28, Math.floor(Math.min(cv.width * 16 / d.map.w, cv.height * 16 / d.map.h))));
+    const sw = d.map.w * cell / 16, sh = d.map.h * cell / 16;
+    let ox = cv.width / 2 - (d.map.px * cell + cell / 2), oy = cv.height / 2 - (d.map.py * cell + cell / 2);
+    ox = sw <= cv.width ? (cv.width - sw) / 2 : Math.min(0, Math.max(cv.width - sw, ox));
+    oy = sh <= cv.height ? (cv.height - sh) / 2 : Math.min(0, Math.max(cv.height - sh, oy));
+    x.fillStyle = '#0d0f15'; x.fillRect(0, 0, cv.width, cv.height);
+    x.drawImage(this.mapCanvas, ox, oy, sw, sh);
+    x.fillStyle = '#ffd84a'; for (const [px, py] of d.path.slice(1)) x.fillRect(ox + px * cell + cell / 4, oy + py * cell + cell / 4, cell / 2, cell / 2);
+    x.font = `${Math.round(cell * 0.9)}px sans-serif`;
+    for (const [mx, my, label] of d.marks) { x.fillStyle = 'rgba(255,90,200,0.6)'; x.fillRect(ox + mx * cell, oy + my * cell, cell, cell); x.fillStyle = '#ff9ae0'; x.fillText(label, ox + mx * cell + cell + 2, oy + my * cell + cell * 0.8); }
+    x.fillStyle = '#ff3050'; x.fillRect(ox + d.map.px * cell + 1, oy + d.map.py * cell + 1, cell - 2, cell - 2);
+  },
+  open(tab) { this.tab = tab || (this.data && this.data.battle ? 'main' : 'guide'); this.tabs(); openSheet('#panels-sheet'); this.tick(true); },
+  tabs() { document.querySelectorAll('#panels-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === this.tab)); },
+};
+$('#info-strip').addEventListener('click', () => { if (Assist.ok) { Player.pause(); Assist.open(); } });
+$('#info-strip').addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+$('#panels-sheet').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.tab) { Assist.tab = b.dataset.tab; Assist.tabs(); Assist.renderPanels(); return; }
+  const act = b.dataset.act;
+  if (act === 'close') { closeSheets(); Player.resume(); }
+  else if (act === 'tgt-prev' || act === 'tgt-next' || act === 'tgt-reset') {
+    Core.m._k_assist_target(act === 'tgt-prev' ? -1 : act === 'tgt-next' ? 1 : 0);
+    for (let i = 0; i < 9; i++) Core.m._k_run_frame(); // let the path update (9 frames)
+    Assist.tick(true);
+  }
+});
+
+// ------------------------------------------------------------------ profiles sheet
+const ProfileUI = {
+  async open() {
+    const g = Player.game || Library.current; if (!g) return;
+    const l = await Profiles.list(g), cur = await Profiles.current(g);
+    const box = $('#profile-list'); box.innerHTML = '';
+    for (const p of l) {
+      const row = document.createElement('div'); row.className = 'prow' + (p.key === cur.key ? ' on' : '');
+      const sk = p.key ? g.id + '@' + p.key : g.id; const sv = await DB.get('saves', sk);
+      row.innerHTML = `<b></b><span class="small">${sv ? 'saved ' + new Date(sv.updated).toLocaleString() : 'new game'}</span>`;
+      row.querySelector('b').textContent = p.name + (p.key === cur.key ? '  ✓' : '');
+      const pick = document.createElement('button'); pick.textContent = 'Play as'; pick.onclick = () => this.pick(g, p.key);
+      const ren = document.createElement('button'); ren.textContent = 'Rename'; ren.onclick = async () => { const n = prompt('Profile name', p.name); if (n && n.trim()) { await Profiles.rename(g, p.key, n.trim().slice(0, 24)); this.open(); } };
+      const del = document.createElement('button'); del.textContent = 'Delete'; del.className = 'danger';
+      del.onclick = async () => { if (l.length <= 1) { alert('Keep at least one profile.'); return; } if (!confirm('Delete ' + p.name + ' and its save for this game? Export the save first if you want to keep it.')) return; await Profiles.remove(g, p.key); this.open(); };
+      const btns = document.createElement('div'); btns.className = 'row'; btns.append(pick, ren, del);
+      row.appendChild(btns); box.appendChild(row);
+    }
+    $('#profile-game').textContent = g.name;
+    openSheet('#profile-sheet');
+  },
+  async pick(g, key) {
+    await Profiles.setCurrent(g, key);
+    if (Player.game && Player.game.id === g.id) { await Player.flushSave(true); closeSheets(); Player.pause(); Player.game = null; await Player.start(g); toast('Playing as ' + Player.profile); }
+    else this.open();
+  },
+};
+$('#profile-sheet').addEventListener('click', async (e) => {
+  const act = e.target.dataset && e.target.dataset.act; if (!act) return;
+  const g = Player.game || Library.current;
+  if (act === 'add') { const n = prompt('New profile name (each one gets its own save, states and cheats)'); if (n && n.trim()) { await Profiles.add(g, n.trim().slice(0, 24)); ProfileUI.open(); } }
+  else if (act === 'close') { closeSheets(); if (Player.game) Player.resume(); }
+});
 
 // ------------------------------------------------------------------ library
 const Library = {
@@ -525,9 +718,10 @@ const Library = {
 // ------------------------------------------------------------------ wiring
 async function exportSave(g) {
   if (Player.game && Player.game.id === g.id) await Player.flushSave(true);
-  const s = await DB.get('saves', g.id);
+  const prof = await Profiles.current(g);
+  const s = await DB.get('saves', await Profiles.saveKey(g));
   if (!s) { alert('No save for this game yet.'); return; }
-  await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + '.sav');
+  await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (prof.key ? ' - ' + prof.name : '') + '.sav');
 }
 
 $('#file-rom').addEventListener('change', async (e) => {
@@ -541,24 +735,25 @@ $('#game-sheet').addEventListener('click', async (e) => {
   const g = Library.current;
   if (act === 'close') closeSheets();
   else if (act === 'play') { closeSheets(); Player.start(g); }
+  else if (act === 'profiles') ProfileUI.open();
   else if (act === 'export-save') exportSave(g);
   else if (act === 'import-save') {
     const f = await pickFile($('#file-save')); if (!f) return;
-    const old = await DB.get('saves', g.id);
+    const sk = await Profiles.saveKey(g); const old = await DB.get('saves', sk);
     if (old && !confirm('Replace the current save for ' + g.name + '? (Export it first if you want to keep it.)')) return;
-    await DB.put('saves', { data: await f.arrayBuffer(), updated: Date.now() }, g.id);
+    await DB.put('saves', { data: await f.arrayBuffer(), updated: Date.now() }, sk);
     alert('Save imported.');
   } else if (act === 'rename') {
     const n = prompt('Name', g.name); if (n && n.trim()) { g.name = n.trim(); await DB.put('games', g); Library.render(); closeSheets(); }
   } else if (act === 'delete') {
     if (!confirm('Remove ' + g.name + ' and its save from Kestrel on this device? Export the save first if you want to keep it.')) return;
-    await DB.del('games', g.id); await DB.del('roms', g.id); await DB.del('saves', g.id);
-    for (let s = 1; s <= 5; s++) await DB.del('states', g.id + ':' + s);
+    await DB.del('games', g.id); await DB.del('roms', g.id);
+    for (const p of await Profiles.list(g)) { const sk = p.key ? g.id + '@' + p.key : g.id; await DB.del('saves', sk); for (let s = 1; s <= 5; s++) await DB.del('states', sk + ':' + s); }
     closeSheets(); Library.render();
   }
 });
 
-$('#btn-menu').addEventListener('click', () => { Player.pause(); openSheet('#menu-sheet'); $('#menu-sheet [data-act=sound]').textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); });
+$('#btn-menu').addEventListener('click', () => { Player.pause(); openSheet('#menu-sheet'); $('#menu-sheet [data-act=sound]').textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); $('#menu-sheet [data-act=guide]').textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); $('#menu-sheet [data-act=profiles]').textContent = 'Profile: ' + Player.profile + '…'; });
 $('#btn-menu').addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 $('#state-slot').addEventListener('change', (e) => { Player.slot = +e.target.value; });
 $('#menu-sheet').addEventListener('click', async (e) => {
@@ -568,6 +763,9 @@ $('#menu-sheet').addEventListener('click', async (e) => {
   else if (act === 'state-load') { await Player.loadState(); closeSheets(); Player.resume(); }
   else if (act === 'link') { openSheet('#link-sheet'); if (!Link.ws) Link.status((await Link.relayUrl()) ? 'Not connected' : 'Set the link relay address in Settings first.'); }
   else if (act === 'cheats') { Cheats.render(); openSheet('#cheat-sheet'); }
+  else if (act === 'guide') { await Assist.toggleGuide(); e.target.textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); }
+  else if (act === 'panels') Assist.open();
+  else if (act === 'profiles') ProfileUI.open();
   else if (act === 'sound') { Audio.enabled = !Audio.enabled; Audio.clear(); e.target.textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); }
   else if (act === 'export-save') exportSave(Player.game);
   else if (act === 'reset') { if (confirm('Restart the game? Unsaved progress is lost.')) { await Player.flushSave(true); closeSheets(); const g = Player.game; Player.pause(); Player.game = null; Player.start(g); } }
@@ -616,7 +814,7 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   else if (act === 'clear-bios') { await DB.del('settings', 'gba-bios'); $('#bios-status').textContent = 'Not set: the built-in replacement is used.'; }
   else if (act === 'backup') {
     const games = await DB.all('games'); let n = 0;
-    for (const g of games) { const s = await DB.get('saves', g.id); if (s) { await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + '.sav'); n++; } }
+    for (const g of games) for (const pr of await Profiles.list(g)) { const s = await DB.get('saves', pr.key ? g.id + '@' + pr.key : g.id); if (s) { await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (pr.key ? ' - ' + pr.name : '') + '.sav'); n++; } }
     if (!n) alert('No saves yet.');
   }
 });

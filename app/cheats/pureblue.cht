@@ -2,6 +2,8 @@
 game Pokemon PureBlue
 match POKEMON BLUE-919e
 match POKEMON BLUE-a677
+match POKEMON BLUE-90df
+match POKEMON BLUE-a5b8
 [Money] Max money (999,999) = 01994FD3 019950D3 019951D3
 [Money] Max Game Corner coins (9,999) = 0199ACD5 0199ADD5
 [Story] All 8 badges = 01FF5ED3

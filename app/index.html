@@ -39,17 +39,22 @@
 
 <!-- ============ player ============ -->
 <section id="player" class="view hidden">
+  <div id="play-top" class="play-top">
+    <button id="btn-menu" class="menu-btn" aria-label="Menu">☰</button>
+    <span id="play-title" class="play-title"></span>
+  </div>
   <div id="screen-wrap">
     <canvas id="screen" width="240" height="160"></canvas>
+    <canvas id="overlay" width="640" height="576"></canvas>
     <div id="toast" class="toast hidden"></div>
     <div id="link-badge" class="link-badge hidden">LINK</div>
     <button id="btn-type" class="type-btn hidden">⌨︎ Type name</button>
     <input id="type-input" class="type-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
   </div>
+  <div id="info-strip" class="info-strip hidden"></div>
   <div id="pad" class="pad">
     <div class="shoulders">
       <div class="btn shoulder" data-key="512">L</div>
-      <button id="btn-menu" class="menu-btn" aria-label="Menu">☰</button>
       <div class="btn shoulder" data-key="256">R</div>
     </div>
     <div class="main-controls">
@@ -64,6 +69,7 @@
       <div class="btn pill" data-key="8">START</div>
     </div>
     <div class="ff-row">
+      <div id="btn-rew" class="btn pill ff">⏪ REWIND</div>
       <div id="btn-ff" class="btn pill ff">FAST ⏩</div>
     </div>
   </div>
@@ -72,7 +78,7 @@
 <!-- ============ dialogs ============ -->
 <div id="sheet-backdrop" class="backdrop hidden"></div>
 
-<div id="menu-sheet" class="sheet hidden">
+<div id="menu-sheet" class="sheet dropdown hidden">
   <h2 id="menu-title">Menu</h2>
   <button data-act="resume">Resume</button>
   <div class="row">
@@ -80,6 +86,9 @@
     <button data-act="state-load">Load state</button>
   </div>
   <div class="row slots">Slot: <select id="state-slot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+  <button data-act="panels">Info panels (battle, party, guide map, area, living dex)…</button>
+  <button data-act="guide">Guide path: on</button>
+  <button data-act="profiles">Profile…</button>
   <button data-act="link">Link cable (trade / battle)…</button>
   <button data-act="cheats">Cheats…</button>
   <button data-act="sound">Sound: on</button>
@@ -91,6 +100,7 @@
 <div id="game-sheet" class="sheet hidden">
   <h2 id="game-sheet-title">Game</h2>
   <button data-act="play">Play</button>
+  <button data-act="profiles">Profiles (who is playing)…</button>
   <button data-act="export-save">Export save file</button>
   <button data-act="import-save">Import save file…</button>
   <button data-act="rename">Rename</button>
@@ -121,6 +131,22 @@
     <label class="btn-like">Import list…<input id="file-cht" type="file" hidden></label>
     <button data-act="close">Done</button>
   </div>
+</div>
+
+<div id="panels-sheet" class="sheet hidden">
+  <div id="panels-tabs" class="tabs">
+    <button data-tab="main">Battle / Party</button><button data-tab="guide">Guide map</button><button data-tab="area">Area</button><button data-tab="dex">Living dex</button>
+  </div>
+  <div id="panels-body" class="panels-body"></div>
+  <button data-act="close">Back to game</button>
+</div>
+
+<div id="profile-sheet" class="sheet hidden">
+  <h2>Profiles</h2>
+  <p class="small"><span id="profile-game"></span>: each profile has its own save, save states and cheats.</p>
+  <div id="profile-list" class="profile-list"></div>
+  <button data-act="add">+ New profile</button>
+  <button data-act="close">Close</button>
 </div>
 
 <div id="settings-sheet" class="sheet hidden">
