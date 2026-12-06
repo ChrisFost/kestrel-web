@@ -28,7 +28,8 @@
   .mon b { font-size:15px; }
   .dim { color:var(--dim); }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
-  label.f { display:flex; flex-direction:column; gap:3px; color:var(--dim); font-size:12px; }
+  label.f, div.f { display:flex; flex-direction:column; gap:3px; color:var(--dim); font-size:12px; }
+  div.f button { color:var(--text); font-size:14px; }
   label.f input, label.f select { color:var(--text); font-size:14px; }
   table { border-collapse:collapse; }
   td, th { padding:4px 8px; text-align:left; }
@@ -269,7 +270,7 @@ function drawEditor() {
   $('#dlgbody').innerHTML = `
     <div class="row"><h2 style="margin:0">${esc(m.nick)}</h2><span class="dim">${L?esc(L.name)+' · looks like '+esc(sp.name):sp?esc(sp.name):''}</span></div>
     <div class="row">
-      <label class="f">Species<button class="pickbtn" onclick="openPicker('species', ${L?`'L:${L.id}'`:m.species}, setSpecies)">${esc(speciesLabel(m))}</button></label>
+      <div class="f">Species<button class="pickbtn" onclick="openPicker('species', ${L?`'L:${L.id}'`:m.species}, setSpecies)">${esc(speciesLabel(m))}</button></div>
       <label class="f">Nickname<input maxlength="10" value="${esc(m.nick)}" onchange="ED.m.nick=this.value"></label>
       <label class="f">Level<input type="number" min="1" max="100" value="${m.level}" onchange="ED.m.level=Math.max(1,Math.min(100,+this.value));ED.m.exp=0;ED.m.hp=999;drawEditor()"></label>
       <label class="f">OT name<input maxlength="7" value="${esc(m.ot)}" onchange="ED.m.ot=this.value"></label>
@@ -288,7 +289,7 @@ function drawEditor() {
     ${L ? legendBox(L) : ''}
     <h3>Moves</h3>
     ${[0,1,2,3].map(j => `<div class="row"><button class="pickbtn" onclick="openPicker('move', ${m.moves[j]||0}, v => {ED.m.moves[${j}]=v;ED.m.pp[${j}]=99;drawEditor()})">${esc(moveLabel(m.moves[j]))}</button>
-      PP Ups <input type="number" min="0" max="3" value="${m.ppups[j]}" onchange="ED.m.ppups[${j}]=Math.max(0,Math.min(3,+this.value));ED.m.pp[${j}]=99"></div>`).join('')}
+      PP Ups <input type="number" min="0" max="3" value="${m.ppups[j]}" oninput="if(+this.value>3)this.value=3;if(+this.value<0)this.value=0" onchange="ED.m.ppups[${j}]=Math.max(0,Math.min(3,+this.value||0));ED.m.pp[${j}]=99;this.value=ED.m.ppups[${j}]"></div>`).join('')}
     <div class="row" style="margin-top:14px">
       <button class="primary" onclick="saveMon()">Done</button>
       <button onclick="$('#dlg').close()">Cancel</button>
