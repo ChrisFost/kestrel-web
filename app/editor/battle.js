@@ -265,6 +265,7 @@ const KBUI = (() => {
   const STAT_TXT = { slp: 'SLP', par: 'PAR', psn: 'PSN', tox: 'PSN', brn: 'BRN', frz: 'FRZ' };
   function infoBox(B, si, slot, mine) {
     const V = BT.view, idx = V.act[si][slot]; if (idx === undefined || idx < 0) return '';
+    if (V.gone[si][idx]) return '';
     const m = B.sides[si].team[idx], hp = V.hp[si][idx], p = Math.max(0, hp / m.maxhp);
     const st = !BT.playing && m.status ? `<span class="gst">${STAT_TXT[m.status]}</span>` : `<span class="glv">:L${m.level}</span>`;
     return `<div class="ginfo ${mine ? 'mine' : 'foe'} n${B.sides[si].active.length} s${slot}" id="inf-${si}-${slot}">
