@@ -216,7 +216,7 @@ async function applyLive() {
   status('Applied to the game. Save in the game (Start > SAVE) to keep it.', 'ok');
 }
 function tabs() {
-  const t = [['trainer','Trainer'],['party','Party'],['boxes','PC Boxes'],['bag','Bag'],['pc','PC Items'],['dex','Pokédex'],['battle','Battle']];
+  const t = [['battle','⚔ Battle'],['party','Party'],['boxes','PC Boxes'],['trainer','Trainer'],['bag','Bag'],['pc','PC Items'],['dex','Pokédex']];
   $('#tabs').innerHTML = t.map(([k,n]) => `<button class="${TAB===k?'on':''}" onclick="TAB='${k}';render()">${n}</button>`).join('');
 }
 function render() {
