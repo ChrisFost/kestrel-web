@@ -1,0 +1,4587 @@
+{
+ "version": 1,
+ "name": "Kestrel legendary & mythical pack",
+ "how_it_works": "Each one is stored as its look-alike Gen 1 species (sprite, cry, growth rate, Pokedex entry) with its own name, types and stats written into the Pokemon, and its tag in the unused catch-rate byte. Gen 1 battles read types and stats from the Pokemon itself, so it battles as the legend. If the game recomputes stats (level up, taking it out of a box), Apply in the editor puts the legend's stats back.",
+ "stat_rule": "Gen 1 base stats are HP, Attack, Defense, Speed, Special; Special = average of Sp. Atk and Sp. Def, rounded.",
+ "type_rule": "Steel, Dark and Fairy do not exist in Gen 1: a dual type keeps its Gen 1 type; a pure one uses Rock (Steel), Ghost (Dark) or Psychic (Fairy).",
+ "move_rule": "Moves come from the Kestrel Blue move list; each stand-in names the original move and why.",
+ "legends": [
+  {
+   "id": "raikou",
+   "name": "RAIKOU",
+   "display": "Raikou",
+   "gen": 2,
+   "natdex": 243,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Electric"
+   ],
+   "gen1_types": [
+    "Electric"
+   ],
+   "gen1_type_ids": [
+    23,
+    23
+   ],
+   "base": {
+    "hp": 90,
+    "atk": 85,
+    "def": 75,
+    "spa": 115,
+    "spd": 100,
+    "spe": 115
+   },
+   "gen1_base": [
+    90,
+    85,
+    75,
+    115,
+    108
+   ],
+   "looks_like": "Jolteon",
+   "tag": 4,
+   "moves": [
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "PSYCHIC",
+     "replaces": "Extrasensory",
+     "note": "same type, Gen 1 has no Extrasensory"
+    },
+    {
+     "move": "BITE",
+     "replaces": "Crunch",
+     "note": "nearest biting move"
+    },
+    {
+     "move": "AMNESIA",
+     "replaces": "Calm Mind",
+     "note": "Gen 1 Special is one stat, Amnesia is the closest boost"
+    }
+   ]
+  },
+  {
+   "id": "entei",
+   "name": "ENTEI",
+   "display": "Entei",
+   "gen": 2,
+   "natdex": 244,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Fire"
+   ],
+   "gen1_types": [
+    "Fire"
+   ],
+   "gen1_type_ids": [
+    20,
+    20
+   ],
+   "base": {
+    "hp": 115,
+    "atk": 115,
+    "def": 85,
+    "spa": 90,
+    "spd": 75,
+    "spe": 100
+   },
+   "gen1_base": [
+    115,
+    115,
+    85,
+    100,
+    82
+   ],
+   "looks_like": "Arcanine",
+   "tag": 6,
+   "moves": [
+    {
+     "move": "FIRE BLAST",
+     "replaces": "Sacred Fire",
+     "note": "strongest Fire move"
+    },
+    {
+     "move": "FLAMETHROWER"
+    },
+    {
+     "move": "QUICK ATTACK",
+     "replaces": "Extreme Speed",
+     "note": "priority Normal move"
+    },
+    {
+     "move": "STOMP"
+    }
+   ]
+  },
+  {
+   "id": "suicune",
+   "name": "SUICUNE",
+   "display": "Suicune",
+   "gen": 2,
+   "natdex": 245,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Water"
+   ],
+   "gen1_types": [
+    "Water"
+   ],
+   "gen1_type_ids": [
+    21,
+    21
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 75,
+    "def": 115,
+    "spa": 90,
+    "spd": 115,
+    "spe": 85
+   },
+   "gen1_base": [
+    100,
+    75,
+    115,
+    85,
+    102
+   ],
+   "looks_like": "Vaporeon",
+   "tag": 7,
+   "moves": [
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "AMNESIA",
+     "replaces": "Calm Mind",
+     "note": "closest Special boost"
+    },
+    {
+     "move": "REST"
+    }
+   ]
+  },
+  {
+   "id": "lugia",
+   "name": "LUGIA",
+   "display": "Lugia",
+   "gen": 2,
+   "natdex": 249,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Flying"
+   ],
+   "gen1_types": [
+    "Psychic",
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    24,
+    2
+   ],
+   "base": {
+    "hp": 106,
+    "atk": 90,
+    "def": 130,
+    "spa": 90,
+    "spd": 154,
+    "spe": 110
+   },
+   "gen1_base": [
+    106,
+    90,
+    130,
+    110,
+    122
+   ],
+   "looks_like": "Articuno",
+   "tag": 8,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "SKY ATTACK",
+     "replaces": "Aeroblast",
+     "note": "strongest Flying move"
+    },
+    {
+     "move": "ROOST"
+    },
+    {
+     "move": "ICE BEAM"
+    }
+   ]
+  },
+  {
+   "id": "hooh",
+   "name": "HO-OH",
+   "display": "Ho-Oh",
+   "gen": 2,
+   "natdex": 250,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Fire",
+    "Flying"
+   ],
+   "gen1_types": [
+    "Fire",
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    20,
+    2
+   ],
+   "base": {
+    "hp": 106,
+    "atk": 130,
+    "def": 90,
+    "spa": 110,
+    "spd": 154,
+    "spe": 90
+   },
+   "gen1_base": [
+    106,
+    130,
+    90,
+    90,
+    132
+   ],
+   "looks_like": "Moltres",
+   "tag": 9,
+   "moves": [
+    {
+     "move": "FIRE BLAST",
+     "replaces": "Sacred Fire",
+     "note": "strongest Fire move"
+    },
+    {
+     "move": "DRILL PECK",
+     "replaces": "Brave Bird",
+     "note": "strong Flying move without recoil"
+    },
+    {
+     "move": "ROOST"
+    },
+    {
+     "move": "EARTHQUAKE"
+    }
+   ]
+  },
+  {
+   "id": "celebi",
+   "name": "CELEBI",
+   "display": "Celebi",
+   "gen": 2,
+   "natdex": 251,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Grass"
+   ],
+   "gen1_types": [
+    "Psychic",
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    24,
+    22
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 100,
+    "def": 100,
+    "spa": 100,
+    "spd": 100,
+    "spe": 100
+   },
+   "gen1_base": [
+    100,
+    100,
+    100,
+    100,
+    100
+   ],
+   "looks_like": "Mew",
+   "tag": 11,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "MEGA DRAIN",
+     "replaces": "Giga Drain",
+     "note": "draining Grass move"
+    },
+    {
+     "move": "RECOVER"
+    },
+    {
+     "move": "LEECH SEED"
+    }
+   ]
+  },
+  {
+   "id": "regirock",
+   "name": "REGIROCK",
+   "display": "Regirock",
+   "gen": 3,
+   "natdex": 377,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Rock"
+   ],
+   "gen1_types": [
+    "Rock"
+   ],
+   "gen1_type_ids": [
+    5,
+    5
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 100,
+    "def": 200,
+    "spa": 50,
+    "spd": 100,
+    "spe": 50
+   },
+   "gen1_base": [
+    80,
+    100,
+    200,
+    50,
+    75
+   ],
+   "looks_like": "Golem",
+   "tag": 12,
+   "moves": [
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Stone Edge",
+     "note": "strongest Rock move"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "BODY SLAM"
+    },
+    {
+     "move": "EXPLOSION"
+    }
+   ]
+  },
+  {
+   "id": "regice",
+   "name": "REGICE",
+   "display": "Regice",
+   "gen": 3,
+   "natdex": 378,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Ice"
+   ],
+   "gen1_types": [
+    "Ice"
+   ],
+   "gen1_type_ids": [
+    25,
+    25
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 50,
+    "def": 100,
+    "spa": 100,
+    "spd": 200,
+    "spe": 50
+   },
+   "gen1_base": [
+    80,
+    50,
+    100,
+    50,
+    150
+   ],
+   "looks_like": "Cloyster",
+   "tag": 13,
+   "moves": [
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "AMNESIA"
+    },
+    {
+     "move": "EXPLOSION"
+    }
+   ]
+  },
+  {
+   "id": "registeel",
+   "name": "REGISTEEL",
+   "display": "Registeel",
+   "gen": 3,
+   "natdex": 379,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Steel"
+   ],
+   "gen1_types": [
+    "Rock"
+   ],
+   "gen1_type_ids": [
+    5,
+    5
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 75,
+    "def": 150,
+    "spa": 75,
+    "spd": 150,
+    "spe": 50
+   },
+   "gen1_base": [
+    80,
+    75,
+    150,
+    50,
+    112
+   ],
+   "looks_like": "Magneton",
+   "tag": 14,
+   "moves": [
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Flash Cannon",
+     "note": "Gen 1 has no Steel moves"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "AMNESIA"
+    },
+    {
+     "move": "REST"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1; it uses Rock instead"
+  },
+  {
+   "id": "latias",
+   "name": "LATIAS",
+   "display": "Latias",
+   "gen": 3,
+   "natdex": 380,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    26,
+    24
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 80,
+    "def": 90,
+    "spa": 110,
+    "spd": 130,
+    "spe": 110
+   },
+   "gen1_base": [
+    80,
+    80,
+    90,
+    110,
+    120
+   ],
+   "looks_like": "Dragonair",
+   "tag": 16,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Mist Ball",
+     "note": "strong Psychic move"
+    },
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "RECOVER"
+    },
+    {
+     "move": "REFLECT"
+    }
+   ]
+  },
+  {
+   "id": "latios",
+   "name": "LATIOS",
+   "display": "Latios",
+   "gen": 3,
+   "natdex": 381,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    26,
+    24
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 90,
+    "def": 80,
+    "spa": 130,
+    "spd": 110,
+    "spe": 110
+   },
+   "gen1_base": [
+    80,
+    90,
+    80,
+    110,
+    120
+   ],
+   "looks_like": "Dragonite",
+   "tag": 17,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Luster Purge",
+     "note": "strong Psychic move"
+    },
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "RECOVER"
+    }
+   ]
+  },
+  {
+   "id": "kyogre",
+   "name": "KYOGRE",
+   "display": "Kyogre",
+   "gen": 3,
+   "natdex": 382,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Water"
+   ],
+   "gen1_types": [
+    "Water"
+   ],
+   "gen1_type_ids": [
+    21,
+    21
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 100,
+    "def": 90,
+    "spa": 150,
+    "spd": 140,
+    "spe": 90
+   },
+   "gen1_base": [
+    100,
+    100,
+    90,
+    90,
+    145
+   ],
+   "looks_like": "Lapras",
+   "tag": 18,
+   "moves": [
+    {
+     "move": "HYDRO PUMP",
+     "replaces": "Origin Pulse",
+     "note": "strongest Water move"
+    },
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "THUNDER"
+    }
+   ]
+  },
+  {
+   "id": "groudon",
+   "name": "GROUDON",
+   "display": "Groudon",
+   "gen": 3,
+   "natdex": 383,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Ground"
+   ],
+   "gen1_types": [
+    "Ground"
+   ],
+   "gen1_type_ids": [
+    4,
+    4
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 150,
+    "def": 140,
+    "spa": 100,
+    "spd": 90,
+    "spe": 90
+   },
+   "gen1_base": [
+    100,
+    150,
+    140,
+    90,
+    95
+   ],
+   "looks_like": "Rhydon",
+   "tag": 19,
+   "moves": [
+    {
+     "move": "EARTHQUAKE",
+     "replaces": "Precipice Blades",
+     "note": "strongest Ground move"
+    },
+    {
+     "move": "ROCK SLIDE"
+    },
+    {
+     "move": "FIRE BLAST"
+    },
+    {
+     "move": "SWORDS DANCE"
+    }
+   ]
+  },
+  {
+   "id": "rayquaza",
+   "name": "RAYQUAZA",
+   "display": "Rayquaza",
+   "gen": 3,
+   "natdex": 384,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Flying"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    26,
+    2
+   ],
+   "base": {
+    "hp": 105,
+    "atk": 150,
+    "def": 90,
+    "spa": 150,
+    "spd": 90,
+    "spe": 95
+   },
+   "gen1_base": [
+    105,
+    150,
+    90,
+    95,
+    120
+   ],
+   "looks_like": "Gyarados",
+   "tag": 21,
+   "moves": [
+    {
+     "move": "DRILL PECK",
+     "replaces": "Dragon Ascent",
+     "note": "strong Flying move"
+    },
+    {
+     "move": "THRASH",
+     "replaces": "Outrage",
+     "note": "same lock-in rampage"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "QUICK ATTACK",
+     "replaces": "Extreme Speed",
+     "note": "priority Normal move"
+    }
+   ]
+  },
+  {
+   "id": "jirachi",
+   "name": "JIRACHI",
+   "display": "Jirachi",
+   "gen": 3,
+   "natdex": 385,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Steel",
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 100,
+    "def": 100,
+    "spa": 100,
+    "spd": 100,
+    "spe": 100
+   },
+   "gen1_base": [
+    100,
+    100,
+    100,
+    100,
+    100
+   ],
+   "looks_like": "Clefable",
+   "tag": 22,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Doom Desire",
+     "note": "strong special move"
+    },
+    {
+     "move": "HEADBUTT",
+     "replaces": "Iron Head",
+     "note": "flinching contact move, no Steel in Gen 1"
+    },
+    {
+     "move": "SOFTBOILED",
+     "replaces": "Wish",
+     "note": "healing move"
+    },
+    {
+     "move": "THUNDER WAVE"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1, so it keeps only its Psychic type"
+  },
+  {
+   "id": "deoxys",
+   "name": "DEOXYS",
+   "display": "Deoxys",
+   "gen": 3,
+   "natdex": 386,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 50,
+    "atk": 150,
+    "def": 50,
+    "spa": 150,
+    "spd": 50,
+    "spe": 150
+   },
+   "gen1_base": [
+    50,
+    150,
+    50,
+    150,
+    100
+   ],
+   "looks_like": "Mr.Mime",
+   "tag": 23,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Psycho Boost",
+     "note": "strongest Psychic move"
+    },
+    {
+     "move": "SUBMISSION",
+     "replaces": "Superpower",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "QUICK ATTACK",
+     "replaces": "Extreme Speed",
+     "note": "priority Normal move"
+    },
+    {
+     "move": "ICE BEAM"
+    }
+   ]
+  },
+  {
+   "id": "uxie",
+   "name": "UXIE",
+   "display": "Uxie",
+   "gen": 4,
+   "natdex": 480,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 75,
+    "atk": 75,
+    "def": 130,
+    "spa": 75,
+    "spd": 130,
+    "spe": 95
+   },
+   "gen1_base": [
+    75,
+    75,
+    130,
+    95,
+    102
+   ],
+   "looks_like": "Abra",
+   "tag": 24,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "REFLECT"
+    },
+    {
+     "move": "THUNDER WAVE"
+    },
+    {
+     "move": "REST",
+     "replaces": "Yawn",
+     "note": "no Yawn in Gen 1"
+    }
+   ]
+  },
+  {
+   "id": "mesprit",
+   "name": "MESPRIT",
+   "display": "Mesprit",
+   "gen": 4,
+   "natdex": 481,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 105,
+    "def": 105,
+    "spa": 105,
+    "spd": 105,
+    "spe": 80
+   },
+   "gen1_base": [
+    80,
+    105,
+    105,
+    80,
+    105
+   ],
+   "looks_like": "Kadabra",
+   "tag": 26,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "LIGHT SCREEN"
+    }
+   ]
+  },
+  {
+   "id": "azelf",
+   "name": "AZELF",
+   "display": "Azelf",
+   "gen": 4,
+   "natdex": 482,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 75,
+    "atk": 125,
+    "def": 70,
+    "spa": 125,
+    "spd": 70,
+    "spe": 115
+   },
+   "gen1_base": [
+    75,
+    125,
+    70,
+    115,
+    98
+   ],
+   "looks_like": "Alakazam",
+   "tag": 27,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "FIRE BLAST"
+    },
+    {
+     "move": "EXPLOSION"
+    },
+    {
+     "move": "AMNESIA",
+     "replaces": "Nasty Plot",
+     "note": "closest Special boost"
+    }
+   ]
+  },
+  {
+   "id": "dialga",
+   "name": "DIALGA",
+   "display": "Dialga",
+   "gen": 4,
+   "natdex": 483,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Steel",
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    26,
+    26
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 120,
+    "def": 120,
+    "spa": 150,
+    "spd": 100,
+    "spe": 90
+   },
+   "gen1_base": [
+    100,
+    120,
+    120,
+    90,
+    125
+   ],
+   "looks_like": "Nidoking",
+   "tag": 28,
+   "moves": [
+    {
+     "move": "HYPER BEAM",
+     "replaces": "Roar of Time",
+     "note": "same recharge turn"
+    },
+    {
+     "move": "FLAMETHROWER"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "EARTHQUAKE"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1, so it keeps only its Dragon type"
+  },
+  {
+   "id": "palkia",
+   "name": "PALKIA",
+   "display": "Palkia",
+   "gen": 4,
+   "natdex": 484,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Water",
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Water",
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    21,
+    26
+   ],
+   "base": {
+    "hp": 90,
+    "atk": 120,
+    "def": 100,
+    "spa": 150,
+    "spd": 120,
+    "spe": 100
+   },
+   "gen1_base": [
+    90,
+    120,
+    100,
+    100,
+    135
+   ],
+   "looks_like": "Nidoqueen",
+   "tag": 29,
+   "moves": [
+    {
+     "move": "HYDRO PUMP"
+    },
+    {
+     "move": "SLASH",
+     "replaces": "Spacial Rend",
+     "note": "high critical-hit move"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "FIRE BLAST"
+    }
+   ]
+  },
+  {
+   "id": "heatran",
+   "name": "HEATRAN",
+   "display": "Heatran",
+   "gen": 4,
+   "natdex": 485,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Fire",
+    "Steel"
+   ],
+   "gen1_types": [
+    "Fire"
+   ],
+   "gen1_type_ids": [
+    20,
+    20
+   ],
+   "base": {
+    "hp": 91,
+    "atk": 90,
+    "def": 106,
+    "spa": 130,
+    "spd": 106,
+    "spe": 77
+   },
+   "gen1_base": [
+    91,
+    90,
+    106,
+    77,
+    118
+   ],
+   "looks_like": "Magmar",
+   "tag": 31,
+   "moves": [
+    {
+     "move": "FIRE BLAST"
+    },
+    {
+     "move": "FIRE SPIN",
+     "replaces": "Magma Storm",
+     "note": "trapping Fire move"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Flash Cannon",
+     "note": "no Steel moves in Gen 1"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1, so it keeps only its Fire type"
+  },
+  {
+   "id": "regigigas",
+   "name": "REGIGIGAS",
+   "display": "Regigigas",
+   "gen": 4,
+   "natdex": 486,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Normal"
+   ],
+   "gen1_types": [
+    "Normal"
+   ],
+   "gen1_type_ids": [
+    0,
+    0
+   ],
+   "base": {
+    "hp": 110,
+    "atk": 160,
+    "def": 110,
+    "spa": 80,
+    "spd": 110,
+    "spe": 100
+   },
+   "gen1_base": [
+    110,
+    160,
+    110,
+    100,
+    95
+   ],
+   "looks_like": "Golem",
+   "tag": 32,
+   "moves": [
+    {
+     "move": "BODY SLAM",
+     "replaces": "Crush Grip",
+     "note": "strong Normal move"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "ROCK SLIDE"
+    },
+    {
+     "move": "THUNDER WAVE"
+    }
+   ]
+  },
+  {
+   "id": "giratina",
+   "name": "GIRATINA",
+   "display": "Giratina",
+   "gen": 4,
+   "natdex": 487,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Ghost",
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Ghost",
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    8,
+    26
+   ],
+   "base": {
+    "hp": 150,
+    "atk": 100,
+    "def": 120,
+    "spa": 100,
+    "spd": 120,
+    "spe": 90
+   },
+   "gen1_base": [
+    150,
+    100,
+    120,
+    90,
+    110
+   ],
+   "looks_like": "Gengar",
+   "tag": 33,
+   "moves": [
+    {
+     "move": "DIG",
+     "replaces": "Shadow Force",
+     "note": "two-turn move that hides"
+    },
+    {
+     "move": "NIGHT SHADE"
+    },
+    {
+     "move": "SLASH",
+     "replaces": "Dragon Claw",
+     "note": "Gen 1 Dragon moves are only Dragon Rage"
+    },
+    {
+     "move": "REST"
+    }
+   ]
+  },
+  {
+   "id": "cresselia",
+   "name": "CRESSELIA",
+   "display": "Cresselia",
+   "gen": 4,
+   "natdex": 488,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 120,
+    "atk": 70,
+    "def": 120,
+    "spa": 75,
+    "spd": 130,
+    "spe": 85
+   },
+   "gen1_base": [
+    120,
+    70,
+    120,
+    85,
+    102
+   ],
+   "looks_like": "Starmie",
+   "tag": 34,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "REFLECT"
+    },
+    {
+     "move": "REST",
+     "replaces": "Lunar Dance",
+     "note": "healing"
+    }
+   ]
+  },
+  {
+   "id": "phione",
+   "name": "PHIONE",
+   "display": "Phione",
+   "gen": 4,
+   "natdex": 489,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Water"
+   ],
+   "gen1_types": [
+    "Water"
+   ],
+   "gen1_type_ids": [
+    21,
+    21
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 80,
+    "def": 80,
+    "spa": 80,
+    "spd": 80,
+    "spe": 80
+   },
+   "gen1_base": [
+    80,
+    80,
+    80,
+    80,
+    80
+   ],
+   "looks_like": "Poliwag",
+   "tag": 36,
+   "moves": [
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "BUBBLEBEAM"
+    },
+    {
+     "move": "ACID ARMOR"
+    },
+    {
+     "move": "REST"
+    }
+   ]
+  },
+  {
+   "id": "manaphy",
+   "name": "MANAPHY",
+   "display": "Manaphy",
+   "gen": 4,
+   "natdex": 490,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Water"
+   ],
+   "gen1_types": [
+    "Water"
+   ],
+   "gen1_type_ids": [
+    21,
+    21
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 100,
+    "def": 100,
+    "spa": 100,
+    "spd": 100,
+    "spe": 100
+   },
+   "gen1_base": [
+    100,
+    100,
+    100,
+    100,
+    100
+   ],
+   "looks_like": "Poliwhirl",
+   "tag": 37,
+   "moves": [
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "AMNESIA",
+     "replaces": "Tail Glow",
+     "note": "big Special boost"
+    },
+    {
+     "move": "REST"
+    }
+   ]
+  },
+  {
+   "id": "darkrai",
+   "name": "DARKRAI",
+   "display": "Darkrai",
+   "gen": 4,
+   "natdex": 491,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Dark"
+   ],
+   "gen1_types": [
+    "Ghost"
+   ],
+   "gen1_type_ids": [
+    8,
+    8
+   ],
+   "base": {
+    "hp": 70,
+    "atk": 90,
+    "def": 90,
+    "spa": 135,
+    "spd": 90,
+    "spe": 125
+   },
+   "gen1_base": [
+    70,
+    90,
+    90,
+    125,
+    112
+   ],
+   "looks_like": "Haunter",
+   "tag": 38,
+   "moves": [
+    {
+     "move": "HYPNOSIS",
+     "replaces": "Dark Void",
+     "note": "sleep move"
+    },
+    {
+     "move": "DREAM EATER"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Dark Pulse",
+     "note": "no Dark moves in Gen 1"
+    },
+    {
+     "move": "ICE BEAM"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1; it uses Ghost instead"
+  },
+  {
+   "id": "shaymin",
+   "name": "SHAYMIN",
+   "display": "Shaymin",
+   "gen": 4,
+   "natdex": 492,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Grass"
+   ],
+   "gen1_types": [
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    22,
+    22
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 100,
+    "def": 100,
+    "spa": 100,
+    "spd": 100,
+    "spe": 100
+   },
+   "gen1_base": [
+    100,
+    100,
+    100,
+    100,
+    100
+   ],
+   "looks_like": "Oddish",
+   "tag": 39,
+   "moves": [
+    {
+     "move": "RAZOR LEAF",
+     "replaces": "Seed Flare",
+     "note": "strong one-turn Grass move"
+    },
+    {
+     "move": "PSYCHIC",
+     "replaces": "Earth Power",
+     "note": "special coverage"
+    },
+    {
+     "move": "LEECH SEED"
+    },
+    {
+     "move": "STUN SPORE"
+    }
+   ]
+  },
+  {
+   "id": "arceus",
+   "name": "ARCEUS",
+   "display": "Arceus",
+   "gen": 4,
+   "natdex": 493,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Normal"
+   ],
+   "gen1_types": [
+    "Normal"
+   ],
+   "gen1_type_ids": [
+    0,
+    0
+   ],
+   "base": {
+    "hp": 120,
+    "atk": 120,
+    "def": 120,
+    "spa": 120,
+    "spd": 120,
+    "spe": 120
+   },
+   "gen1_base": [
+    120,
+    120,
+    120,
+    120,
+    120
+   ],
+   "looks_like": "Rapidash",
+   "tag": 41,
+   "moves": [
+    {
+     "move": "TRI ATTACK",
+     "replaces": "Judgment",
+     "note": "strong special Normal move"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "RECOVER"
+    },
+    {
+     "move": "SWORDS DANCE"
+    }
+   ]
+  },
+  {
+   "id": "victini",
+   "name": "VICTINI",
+   "display": "Victini",
+   "gen": 5,
+   "natdex": 494,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Fire"
+   ],
+   "gen1_types": [
+    "Psychic",
+    "Fire"
+   ],
+   "gen1_type_ids": [
+    24,
+    20
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 100,
+    "def": 100,
+    "spa": 100,
+    "spd": 100,
+    "spe": 100
+   },
+   "gen1_base": [
+    100,
+    100,
+    100,
+    100,
+    100
+   ],
+   "looks_like": "Pikachu",
+   "tag": 42,
+   "moves": [
+    {
+     "move": "FIRE BLAST",
+     "replaces": "V-create",
+     "note": "strongest Fire move"
+    },
+    {
+     "move": "PSYCHIC",
+     "replaces": "Zen Headbutt",
+     "note": "Psychic STAB"
+    },
+    {
+     "move": "THUNDERBOLT",
+     "replaces": "Bolt Strike",
+     "note": "Electric coverage"
+    },
+    {
+     "move": "AGILITY"
+    }
+   ]
+  },
+  {
+   "id": "cobalion",
+   "name": "COBALION",
+   "display": "Cobalion",
+   "gen": 5,
+   "natdex": 638,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Steel",
+    "Fighting"
+   ],
+   "gen1_types": [
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    1,
+    1
+   ],
+   "base": {
+    "hp": 91,
+    "atk": 90,
+    "def": 129,
+    "spa": 90,
+    "spd": 72,
+    "spe": 108
+   },
+   "gen1_base": [
+    91,
+    90,
+    129,
+    108,
+    81
+   ],
+   "looks_like": "Tauros",
+   "tag": 43,
+   "moves": [
+    {
+     "move": "DRAIN PUNCH",
+     "replaces": "Sacred Sword",
+     "note": "Fighting STAB"
+    },
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Iron Head",
+     "note": "no Steel moves in Gen 1"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "THUNDER WAVE"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1, so it keeps only its Fighting type"
+  },
+  {
+   "id": "terrakion",
+   "name": "TERRAKION",
+   "display": "Terrakion",
+   "gen": 5,
+   "natdex": 639,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Rock",
+    "Fighting"
+   ],
+   "gen1_types": [
+    "Rock",
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    5,
+    1
+   ],
+   "base": {
+    "hp": 91,
+    "atk": 129,
+    "def": 90,
+    "spa": 72,
+    "spd": 90,
+    "spe": 108
+   },
+   "gen1_base": [
+    91,
+    129,
+    90,
+    108,
+    81
+   ],
+   "looks_like": "Rhyhorn",
+   "tag": 44,
+   "moves": [
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Stone Edge",
+     "note": "Rock STAB"
+    },
+    {
+     "move": "SUBMISSION",
+     "replaces": "Close Combat",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "SWORDS DANCE"
+    }
+   ]
+  },
+  {
+   "id": "virizion",
+   "name": "VIRIZION",
+   "display": "Virizion",
+   "gen": 5,
+   "natdex": 640,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Grass",
+    "Fighting"
+   ],
+   "gen1_types": [
+    "Grass",
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    22,
+    1
+   ],
+   "base": {
+    "hp": 91,
+    "atk": 90,
+    "def": 72,
+    "spa": 90,
+    "spd": 129,
+    "spe": 108
+   },
+   "gen1_base": [
+    91,
+    90,
+    72,
+    108,
+    110
+   ],
+   "looks_like": "Ponyta",
+   "tag": 46,
+   "moves": [
+    {
+     "move": "RAZOR LEAF",
+     "replaces": "Leaf Blade",
+     "note": "high-crit Grass move"
+    },
+    {
+     "move": "DRAIN PUNCH",
+     "replaces": "Sacred Sword",
+     "note": "Fighting STAB"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "STUN SPORE"
+    }
+   ]
+  },
+  {
+   "id": "tornadus",
+   "name": "TORNADUS",
+   "display": "Tornadus",
+   "gen": 5,
+   "natdex": 641,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Flying"
+   ],
+   "gen1_types": [
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    2,
+    2
+   ],
+   "base": {
+    "hp": 79,
+    "atk": 115,
+    "def": 70,
+    "spa": 125,
+    "spd": 80,
+    "spe": 111
+   },
+   "gen1_base": [
+    79,
+    115,
+    70,
+    111,
+    102
+   ],
+   "looks_like": "Pidgeot",
+   "tag": 47,
+   "moves": [
+    {
+     "move": "DRILL PECK",
+     "replaces": "Hurricane",
+     "note": "strong Flying move"
+    },
+    {
+     "move": "HYPER BEAM"
+    },
+    {
+     "move": "AGILITY"
+    },
+    {
+     "move": "THUNDER WAVE"
+    }
+   ]
+  },
+  {
+   "id": "thundurus",
+   "name": "THUNDURUS",
+   "display": "Thundurus",
+   "gen": 5,
+   "natdex": 642,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Electric",
+    "Flying"
+   ],
+   "gen1_types": [
+    "Electric",
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    23,
+    2
+   ],
+   "base": {
+    "hp": 79,
+    "atk": 115,
+    "def": 70,
+    "spa": 125,
+    "spd": 80,
+    "spe": 111
+   },
+   "gen1_base": [
+    79,
+    115,
+    70,
+    111,
+    102
+   ],
+   "looks_like": "Zapdos",
+   "tag": 48,
+   "moves": [
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "THUNDER"
+    },
+    {
+     "move": "THUNDER WAVE"
+    },
+    {
+     "move": "AGILITY"
+    }
+   ]
+  },
+  {
+   "id": "landorus",
+   "name": "LANDORUS",
+   "display": "Landorus",
+   "gen": 5,
+   "natdex": 645,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Ground",
+    "Flying"
+   ],
+   "gen1_types": [
+    "Ground",
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    4,
+    2
+   ],
+   "base": {
+    "hp": 89,
+    "atk": 125,
+    "def": 90,
+    "spa": 115,
+    "spd": 80,
+    "spe": 101
+   },
+   "gen1_base": [
+    89,
+    125,
+    90,
+    101,
+    98
+   ],
+   "looks_like": "Sandslash",
+   "tag": 49,
+   "moves": [
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Stone Edge",
+     "note": "Rock coverage"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "FLY"
+    }
+   ]
+  },
+  {
+   "id": "reshiram",
+   "name": "RESHIRAM",
+   "display": "Reshiram",
+   "gen": 5,
+   "natdex": 643,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Fire"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Fire"
+   ],
+   "gen1_type_ids": [
+    26,
+    20
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 120,
+    "def": 100,
+    "spa": 150,
+    "spd": 120,
+    "spe": 90
+   },
+   "gen1_base": [
+    100,
+    120,
+    100,
+    90,
+    135
+   ],
+   "looks_like": "Charizard",
+   "tag": 51,
+   "moves": [
+    {
+     "move": "FIRE BLAST",
+     "replaces": "Blue Flare",
+     "note": "strongest Fire move"
+    },
+    {
+     "move": "FLAMETHROWER",
+     "replaces": "Fusion Flare",
+     "note": "Fire STAB"
+    },
+    {
+     "move": "DRAGON RAGE",
+     "replaces": "Dragon Pulse",
+     "note": "only Dragon attack in Gen 1"
+    },
+    {
+     "move": "REST"
+    }
+   ]
+  },
+  {
+   "id": "zekrom",
+   "name": "ZEKROM",
+   "display": "Zekrom",
+   "gen": 5,
+   "natdex": 644,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Electric"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Electric"
+   ],
+   "gen1_type_ids": [
+    26,
+    23
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 150,
+    "def": 120,
+    "spa": 120,
+    "spd": 100,
+    "spe": 90
+   },
+   "gen1_base": [
+    100,
+    150,
+    120,
+    90,
+    110
+   ],
+   "looks_like": "Aerodactyl",
+   "tag": 52,
+   "moves": [
+    {
+     "move": "THUNDER",
+     "replaces": "Bolt Strike",
+     "note": "strongest Electric move"
+    },
+    {
+     "move": "THUNDERPUNCH",
+     "replaces": "Fusion Bolt",
+     "note": "physical Electric move"
+    },
+    {
+     "move": "SLASH",
+     "replaces": "Dragon Claw",
+     "note": "no Dragon claw in Gen 1"
+    },
+    {
+     "move": "EARTHQUAKE"
+    }
+   ]
+  },
+  {
+   "id": "kyurem",
+   "name": "KYUREM",
+   "display": "Kyurem",
+   "gen": 5,
+   "natdex": 646,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Ice"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Ice"
+   ],
+   "gen1_type_ids": [
+    26,
+    25
+   ],
+   "base": {
+    "hp": 125,
+    "atk": 130,
+    "def": 90,
+    "spa": 130,
+    "spd": 90,
+    "spe": 95
+   },
+   "gen1_base": [
+    125,
+    130,
+    90,
+    95,
+    110
+   ],
+   "looks_like": "Dewgong",
+   "tag": 53,
+   "moves": [
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "BLIZZARD",
+     "replaces": "Glaciate",
+     "note": "strong Ice move"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "SLASH",
+     "replaces": "Dragon Claw",
+     "note": "no Dragon claw in Gen 1"
+    }
+   ]
+  },
+  {
+   "id": "keldeo",
+   "name": "KELDEO",
+   "display": "Keldeo",
+   "gen": 5,
+   "natdex": 647,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Water",
+    "Fighting"
+   ],
+   "gen1_types": [
+    "Water",
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    21,
+    1
+   ],
+   "base": {
+    "hp": 91,
+    "atk": 72,
+    "def": 90,
+    "spa": 129,
+    "spd": 90,
+    "spe": 108
+   },
+   "gen1_base": [
+    91,
+    72,
+    90,
+    108,
+    110
+   ],
+   "looks_like": "Seaking",
+   "tag": 54,
+   "moves": [
+    {
+     "move": "HYDRO PUMP"
+    },
+    {
+     "move": "DRAIN PUNCH",
+     "replaces": "Secret Sword",
+     "note": "Fighting STAB"
+    },
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "AGILITY"
+    }
+   ]
+  },
+  {
+   "id": "meloetta",
+   "name": "MELOETTA",
+   "display": "Meloetta",
+   "gen": 5,
+   "natdex": 648,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Normal",
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Normal",
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    0,
+    24
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 77,
+    "def": 77,
+    "spa": 128,
+    "spd": 128,
+    "spe": 90
+   },
+   "gen1_base": [
+    100,
+    77,
+    77,
+    90,
+    128
+   ],
+   "looks_like": "Jynx",
+   "tag": 56,
+   "moves": [
+    {
+     "move": "TRI ATTACK",
+     "replaces": "Relic Song",
+     "note": "special Normal move"
+    },
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "SING"
+    },
+    {
+     "move": "DRAIN PUNCH",
+     "replaces": "Close Combat",
+     "note": "Pirouette Forme Fighting move"
+    }
+   ]
+  },
+  {
+   "id": "genesect",
+   "name": "GENESECT",
+   "display": "Genesect",
+   "gen": 5,
+   "natdex": 649,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Bug",
+    "Steel"
+   ],
+   "gen1_types": [
+    "Bug"
+   ],
+   "gen1_type_ids": [
+    7,
+    7
+   ],
+   "base": {
+    "hp": 71,
+    "atk": 120,
+    "def": 95,
+    "spa": 120,
+    "spd": 95,
+    "spe": 99
+   },
+   "gen1_base": [
+    71,
+    120,
+    95,
+    99,
+    108
+   ],
+   "looks_like": "Venomoth",
+   "tag": 57,
+   "moves": [
+    {
+     "move": "TRI ATTACK",
+     "replaces": "Techno Blast",
+     "note": "signature special move"
+    },
+    {
+     "move": "LEECH LIFE",
+     "replaces": "X-Scissor",
+     "note": "Bug STAB"
+    },
+    {
+     "move": "FLAMETHROWER"
+    },
+    {
+     "move": "THUNDERBOLT"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1, so it keeps only its Bug type"
+  },
+  {
+   "id": "xerneas",
+   "name": "XERNEAS",
+   "display": "Xerneas",
+   "gen": 6,
+   "natdex": 716,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 126,
+    "atk": 131,
+    "def": 95,
+    "spa": 131,
+    "spd": 98,
+    "spe": 99
+   },
+   "gen1_base": [
+    126,
+    131,
+    95,
+    99,
+    114
+   ],
+   "looks_like": "Rapidash",
+   "tag": 58,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Moonblast",
+     "note": "no Fairy type in Gen 1"
+    },
+    {
+     "move": "GROWTH",
+     "replaces": "Geomancy",
+     "note": "stat boost"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "HORN ATTACK",
+     "replaces": "Megahorn",
+     "note": "horn move"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1; it uses Psychic instead"
+  },
+  {
+   "id": "yveltal",
+   "name": "YVELTAL",
+   "display": "Yveltal",
+   "gen": 6,
+   "natdex": 717,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Dark",
+    "Flying"
+   ],
+   "gen1_types": [
+    "Flying"
+   ],
+   "gen1_type_ids": [
+    2,
+    2
+   ],
+   "base": {
+    "hp": 126,
+    "atk": 131,
+    "def": 95,
+    "spa": 131,
+    "spd": 98,
+    "spe": 99
+   },
+   "gen1_base": [
+    126,
+    131,
+    95,
+    99,
+    114
+   ],
+   "looks_like": "Fearow",
+   "tag": 59,
+   "moves": [
+    {
+     "move": "DRILL PECK",
+     "replaces": "Oblivion Wing",
+     "note": "Flying STAB"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Dark Pulse",
+     "note": "no Dark moves in Gen 1"
+    },
+    {
+     "move": "ROOST"
+    },
+    {
+     "move": "HYPER BEAM"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Flying type"
+  },
+  {
+   "id": "zygarde",
+   "name": "ZYGARDE",
+   "display": "Zygarde",
+   "gen": 6,
+   "natdex": 718,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Dragon",
+    "Ground"
+   ],
+   "gen1_types": [
+    "Dragon",
+    "Ground"
+   ],
+   "gen1_type_ids": [
+    26,
+    4
+   ],
+   "base": {
+    "hp": 108,
+    "atk": 100,
+    "def": 121,
+    "spa": 81,
+    "spd": 95,
+    "spe": 95
+   },
+   "gen1_base": [
+    108,
+    100,
+    121,
+    95,
+    88
+   ],
+   "looks_like": "Arbok",
+   "tag": 61,
+   "moves": [
+    {
+     "move": "EARTHQUAKE",
+     "replaces": "Thousand Arrows",
+     "note": "Ground STAB"
+    },
+    {
+     "move": "THRASH",
+     "replaces": "Outrage",
+     "note": "same rampage"
+    },
+    {
+     "move": "GLARE"
+    },
+    {
+     "move": "ROCK SLIDE"
+    }
+   ]
+  },
+  {
+   "id": "diancie",
+   "name": "DIANCIE",
+   "display": "Diancie",
+   "gen": 6,
+   "natdex": 719,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Rock",
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Rock"
+   ],
+   "gen1_type_ids": [
+    5,
+    5
+   ],
+   "base": {
+    "hp": 50,
+    "atk": 100,
+    "def": 150,
+    "spa": 100,
+    "spd": 150,
+    "spe": 50
+   },
+   "gen1_base": [
+    50,
+    100,
+    150,
+    50,
+    125
+   ],
+   "looks_like": "Omastar",
+   "tag": 62,
+   "moves": [
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Diamond Storm",
+     "note": "Rock STAB"
+    },
+    {
+     "move": "PSYCHIC",
+     "replaces": "Moonblast",
+     "note": "no Fairy moves in Gen 1"
+    },
+    {
+     "move": "REFLECT"
+    },
+    {
+     "move": "LIGHT SCREEN"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1, so it keeps only its Rock type"
+  },
+  {
+   "id": "hoopa",
+   "name": "HOOPA",
+   "display": "Hoopa",
+   "gen": 6,
+   "natdex": 720,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Ghost"
+   ],
+   "gen1_types": [
+    "Psychic",
+    "Ghost"
+   ],
+   "gen1_type_ids": [
+    24,
+    8
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 110,
+    "def": 60,
+    "spa": 150,
+    "spd": 130,
+    "spe": 70
+   },
+   "gen1_base": [
+    80,
+    110,
+    60,
+    70,
+    140
+   ],
+   "looks_like": "Gengar",
+   "tag": 63,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Hyperspace Hole",
+     "note": "Psychic STAB"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Shadow Ball",
+     "note": "Gen 1 Ghost attacks are weak"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "REFLECT"
+    }
+   ]
+  },
+  {
+   "id": "volcanion",
+   "name": "VOLCANION",
+   "display": "Volcanion",
+   "gen": 6,
+   "natdex": 721,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Fire",
+    "Water"
+   ],
+   "gen1_types": [
+    "Fire",
+    "Water"
+   ],
+   "gen1_type_ids": [
+    20,
+    21
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 110,
+    "def": 120,
+    "spa": 130,
+    "spd": 90,
+    "spe": 70
+   },
+   "gen1_base": [
+    80,
+    110,
+    120,
+    70,
+    110
+   ],
+   "looks_like": "Blastoise",
+   "tag": 64,
+   "moves": [
+    {
+     "move": "HYDRO PUMP",
+     "replaces": "Steam Eruption",
+     "note": "strongest Water move"
+    },
+    {
+     "move": "FLAMETHROWER"
+    },
+    {
+     "move": "FIRE BLAST"
+    },
+    {
+     "move": "EARTHQUAKE"
+    }
+   ]
+  },
+  {
+   "id": "typenull",
+   "name": "TYPE NULL",
+   "display": "Type Null",
+   "gen": 7,
+   "natdex": 772,
+   "class": "sub",
+   "evolves": true,
+   "types": [
+    "Normal"
+   ],
+   "gen1_types": [
+    "Normal"
+   ],
+   "gen1_type_ids": [
+    0,
+    0
+   ],
+   "base": {
+    "hp": 95,
+    "atk": 95,
+    "def": 95,
+    "spa": 95,
+    "spd": 95,
+    "spe": 59
+   },
+   "gen1_base": [
+    95,
+    95,
+    95,
+    59,
+    95
+   ],
+   "looks_like": "Kangaskhan",
+   "tag": 66,
+   "moves": [
+    {
+     "move": "SLASH",
+     "replaces": "Crush Claw",
+     "note": "claw move"
+    },
+    {
+     "move": "TRI ATTACK"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "REST"
+    }
+   ]
+  },
+  {
+   "id": "silvally",
+   "name": "SILVALLY",
+   "display": "Silvally",
+   "gen": 7,
+   "natdex": 773,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Normal"
+   ],
+   "gen1_types": [
+    "Normal"
+   ],
+   "gen1_type_ids": [
+    0,
+    0
+   ],
+   "base": {
+    "hp": 95,
+    "atk": 95,
+    "def": 95,
+    "spa": 95,
+    "spd": 95,
+    "spe": 95
+   },
+   "gen1_base": [
+    95,
+    95,
+    95,
+    95,
+    95
+   ],
+   "looks_like": "Persian",
+   "tag": 67,
+   "moves": [
+    {
+     "move": "TRI ATTACK",
+     "replaces": "Multi-Attack",
+     "note": "signature Normal move"
+    },
+    {
+     "move": "SLASH"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "FLAMETHROWER"
+    }
+   ]
+  },
+  {
+   "id": "tapukoko",
+   "name": "TAPU KOKO",
+   "display": "Tapu Koko",
+   "gen": 7,
+   "natdex": 785,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Electric",
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Electric"
+   ],
+   "gen1_type_ids": [
+    23,
+    23
+   ],
+   "base": {
+    "hp": 70,
+    "atk": 115,
+    "def": 85,
+    "spa": 95,
+    "spd": 75,
+    "spe": 130
+   },
+   "gen1_base": [
+    70,
+    115,
+    85,
+    130,
+    85
+   ],
+   "looks_like": "Electabuzz",
+   "tag": 68,
+   "moves": [
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "DRILL PECK",
+     "replaces": "Brave Bird",
+     "note": "Flying move without recoil"
+    },
+    {
+     "move": "PSYBEAM",
+     "replaces": "Dazzling Gleam",
+     "note": "no Fairy moves in Gen 1"
+    },
+    {
+     "move": "LIGHT SCREEN"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1, so it keeps only its Electric type"
+  },
+  {
+   "id": "tapulele",
+   "name": "TAPU LELE",
+   "display": "Tapu Lele",
+   "gen": 7,
+   "natdex": 786,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 70,
+    "atk": 85,
+    "def": 75,
+    "spa": 130,
+    "spd": 115,
+    "spe": 95
+   },
+   "gen1_base": [
+    70,
+    85,
+    75,
+    95,
+    122
+   ],
+   "looks_like": "Hypno",
+   "tag": 69,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "PSYBEAM",
+     "replaces": "Moonblast",
+     "note": "no Fairy moves in Gen 1"
+    },
+    {
+     "move": "THUNDERBOLT"
+    },
+    {
+     "move": "AMNESIA",
+     "replaces": "Calm Mind",
+     "note": "closest Special boost"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1, so it keeps only its Psychic type"
+  },
+  {
+   "id": "tapubulu",
+   "name": "TAPU BULU",
+   "display": "Tapu Bulu",
+   "gen": 7,
+   "natdex": 787,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Grass",
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    22,
+    22
+   ],
+   "base": {
+    "hp": 70,
+    "atk": 130,
+    "def": 115,
+    "spa": 85,
+    "spd": 95,
+    "spe": 75
+   },
+   "gen1_base": [
+    70,
+    130,
+    115,
+    75,
+    90
+   ],
+   "looks_like": "Victreebel",
+   "tag": 71,
+   "moves": [
+    {
+     "move": "RAZOR LEAF",
+     "replaces": "Wood Hammer",
+     "note": "Grass STAB"
+    },
+    {
+     "move": "MEGA DRAIN",
+     "replaces": "Horn Leech",
+     "note": "draining Grass move"
+    },
+    {
+     "move": "SUBMISSION",
+     "replaces": "Superpower",
+     "note": "Fighting coverage"
+    },
+    {
+     "move": "SWORDS DANCE"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1, so it keeps only its Grass type"
+  },
+  {
+   "id": "tapufini",
+   "name": "TAPU FINI",
+   "display": "Tapu Fini",
+   "gen": 7,
+   "natdex": 788,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Water",
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Water"
+   ],
+   "gen1_type_ids": [
+    21,
+    21
+   ],
+   "base": {
+    "hp": 70,
+    "atk": 75,
+    "def": 115,
+    "spa": 95,
+    "spd": 130,
+    "spe": 85
+   },
+   "gen1_base": [
+    70,
+    75,
+    115,
+    85,
+    112
+   ],
+   "looks_like": "Starmie",
+   "tag": 72,
+   "moves": [
+    {
+     "move": "SURF"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "PSYBEAM",
+     "replaces": "Moonblast",
+     "note": "no Fairy moves in Gen 1"
+    },
+    {
+     "move": "HAZE"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1, so it keeps only its Water type"
+  },
+  {
+   "id": "cosmog",
+   "name": "COSMOG",
+   "display": "Cosmog",
+   "gen": 7,
+   "natdex": 789,
+   "class": "restricted",
+   "evolves": true,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 43,
+    "atk": 29,
+    "def": 31,
+    "spa": 29,
+    "spd": 31,
+    "spe": 37
+   },
+   "gen1_base": [
+    43,
+    29,
+    31,
+    37,
+    30
+   ],
+   "looks_like": "Gastly",
+   "tag": 73,
+   "moves": [
+    {
+     "move": "SPLASH"
+    },
+    {
+     "move": "TELEPORT"
+    }
+   ]
+  },
+  {
+   "id": "solgaleo",
+   "name": "SOLGALEO",
+   "display": "Solgaleo",
+   "gen": 7,
+   "natdex": 791,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Steel"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 137,
+    "atk": 137,
+    "def": 107,
+    "spa": 113,
+    "spd": 89,
+    "spe": 97
+   },
+   "gen1_base": [
+    137,
+    137,
+    107,
+    97,
+    101
+   ],
+   "looks_like": "Arcanine",
+   "tag": 74,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Psychic Fangs",
+     "note": "Psychic STAB"
+    },
+    {
+     "move": "BODY SLAM",
+     "replaces": "Sunsteel Strike",
+     "note": "no Steel moves in Gen 1"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "FLAMETHROWER"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1, so it keeps only its Psychic type"
+  },
+  {
+   "id": "lunala",
+   "name": "LUNALA",
+   "display": "Lunala",
+   "gen": 7,
+   "natdex": 792,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Ghost"
+   ],
+   "gen1_types": [
+    "Psychic",
+    "Ghost"
+   ],
+   "gen1_type_ids": [
+    24,
+    8
+   ],
+   "base": {
+    "hp": 137,
+    "atk": 113,
+    "def": 89,
+    "spa": 137,
+    "spd": 107,
+    "spe": 97
+   },
+   "gen1_base": [
+    137,
+    113,
+    89,
+    97,
+    122
+   ],
+   "looks_like": "Golbat",
+   "tag": 76,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Moongeist Beam",
+     "note": "Gen 1 Ghost attacks are weak"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "ROOST"
+    }
+   ]
+  },
+  {
+   "id": "necrozma",
+   "name": "NECROZMA",
+   "display": "Necrozma",
+   "gen": 7,
+   "natdex": 800,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Psychic"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 97,
+    "atk": 107,
+    "def": 101,
+    "spa": 127,
+    "spd": 89,
+    "spe": 79
+   },
+   "gen1_base": [
+    97,
+    107,
+    101,
+    79,
+    108
+   ],
+   "looks_like": "Starmie",
+   "tag": 77,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Photon Geyser",
+     "note": "Psychic STAB"
+    },
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Power Gem",
+     "note": "Rock coverage"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "REFLECT"
+    }
+   ]
+  },
+  {
+   "id": "magearna",
+   "name": "MAGEARNA",
+   "display": "Magearna",
+   "gen": 7,
+   "natdex": 801,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Steel",
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Rock",
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    5,
+    24
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 95,
+    "def": 115,
+    "spa": 130,
+    "spd": 115,
+    "spe": 65
+   },
+   "gen1_base": [
+    80,
+    95,
+    115,
+    65,
+    122
+   ],
+   "looks_like": "Magneton",
+   "tag": 78,
+   "moves": [
+    {
+     "move": "PSYCHIC",
+     "replaces": "Fleur Cannon",
+     "note": "no Fairy moves in Gen 1"
+    },
+    {
+     "move": "THUNDERBOLT",
+     "replaces": "Volt Switch",
+     "note": "Electric coverage"
+    },
+    {
+     "move": "ICE BEAM"
+    },
+    {
+     "move": "AMNESIA"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1; it uses Rock instead"
+  },
+  {
+   "id": "marshadow",
+   "name": "MARSHADOW",
+   "display": "Marshadow",
+   "gen": 7,
+   "natdex": 802,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Fighting",
+    "Ghost"
+   ],
+   "gen1_types": [
+    "Fighting",
+    "Ghost"
+   ],
+   "gen1_type_ids": [
+    1,
+    8
+   ],
+   "base": {
+    "hp": 90,
+    "atk": 125,
+    "def": 80,
+    "spa": 90,
+    "spd": 90,
+    "spe": 125
+   },
+   "gen1_base": [
+    90,
+    125,
+    80,
+    125,
+    90
+   ],
+   "looks_like": "Hitmonchan",
+   "tag": 79,
+   "moves": [
+    {
+     "move": "DRAIN PUNCH"
+    },
+    {
+     "move": "SUBMISSION",
+     "replaces": "Close Combat",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Spectral Thief",
+     "note": "Gen 1 Ghost attacks are weak"
+    },
+    {
+     "move": "ROCK SLIDE"
+    }
+   ]
+  },
+  {
+   "id": "zeraora",
+   "name": "ZERAORA",
+   "display": "Zeraora",
+   "gen": 7,
+   "natdex": 807,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Electric"
+   ],
+   "gen1_types": [
+    "Electric"
+   ],
+   "gen1_type_ids": [
+    23,
+    23
+   ],
+   "base": {
+    "hp": 88,
+    "atk": 112,
+    "def": 75,
+    "spa": 102,
+    "spd": 80,
+    "spe": 143
+   },
+   "gen1_base": [
+    88,
+    112,
+    75,
+    143,
+    91
+   ],
+   "looks_like": "Raichu",
+   "tag": 81,
+   "moves": [
+    {
+     "move": "THUNDERPUNCH",
+     "replaces": "Plasma Fists",
+     "note": "physical Electric move"
+    },
+    {
+     "move": "DRAIN PUNCH",
+     "replaces": "Close Combat",
+     "note": "Fighting coverage"
+    },
+    {
+     "move": "QUICK ATTACK"
+    },
+    {
+     "move": "FIRE PUNCH",
+     "replaces": "Blaze Kick",
+     "note": "Fire coverage"
+    }
+   ]
+  },
+  {
+   "id": "meltan",
+   "name": "MELTAN",
+   "display": "Meltan",
+   "gen": 7,
+   "natdex": 808,
+   "class": "mythical",
+   "evolves": true,
+   "types": [
+    "Steel"
+   ],
+   "gen1_types": [
+    "Rock"
+   ],
+   "gen1_type_ids": [
+    5,
+    5
+   ],
+   "base": {
+    "hp": 46,
+    "atk": 65,
+    "def": 65,
+    "spa": 55,
+    "spd": 35,
+    "spe": 34
+   },
+   "gen1_base": [
+    46,
+    65,
+    65,
+    34,
+    45
+   ],
+   "looks_like": "Grimer",
+   "tag": 82,
+   "moves": [
+    {
+     "move": "THUNDERSHOCK"
+    },
+    {
+     "move": "HEADBUTT"
+    },
+    {
+     "move": "ACID ARMOR"
+    },
+    {
+     "move": "HARDEN"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1; it uses Rock instead"
+  },
+  {
+   "id": "melmetal",
+   "name": "MELMETAL",
+   "display": "Melmetal",
+   "gen": 7,
+   "natdex": 809,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Steel"
+   ],
+   "gen1_types": [
+    "Rock"
+   ],
+   "gen1_type_ids": [
+    5,
+    5
+   ],
+   "base": {
+    "hp": 135,
+    "atk": 143,
+    "def": 143,
+    "spa": 80,
+    "spd": 65,
+    "spe": 34
+   },
+   "gen1_base": [
+    135,
+    143,
+    143,
+    34,
+    72
+   ],
+   "looks_like": "Muk",
+   "tag": 83,
+   "moves": [
+    {
+     "move": "HEADBUTT",
+     "replaces": "Double Iron Bash",
+     "note": "flinching contact move"
+    },
+    {
+     "move": "THUNDERPUNCH"
+    },
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "ACID ARMOR"
+    }
+   ],
+   "type_note": "Steel does not exist in Gen 1; it uses Rock instead"
+  },
+  {
+   "id": "zacian",
+   "name": "ZACIAN",
+   "display": "Zacian",
+   "gen": 8,
+   "natdex": 888,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Fairy"
+   ],
+   "gen1_types": [
+    "Psychic"
+   ],
+   "gen1_type_ids": [
+    24,
+    24
+   ],
+   "base": {
+    "hp": 92,
+    "atk": 120,
+    "def": 115,
+    "spa": 80,
+    "spd": 115,
+    "spe": 138
+   },
+   "gen1_base": [
+    92,
+    120,
+    115,
+    138,
+    98
+   ],
+   "looks_like": "Ninetales",
+   "tag": 84,
+   "moves": [
+    {
+     "move": "SLASH",
+     "replaces": "Behemoth Blade",
+     "note": "high-crit blade move"
+    },
+    {
+     "move": "SUBMISSION",
+     "replaces": "Close Combat",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "QUICK ATTACK",
+     "replaces": "Play Rough",
+     "note": "no Fairy moves in Gen 1"
+    }
+   ],
+   "type_note": "Fairy does not exist in Gen 1; it uses Psychic instead"
+  },
+  {
+   "id": "zamazenta",
+   "name": "ZAMAZENTA",
+   "display": "Zamazenta",
+   "gen": 8,
+   "natdex": 889,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Fighting"
+   ],
+   "gen1_types": [
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    1,
+    1
+   ],
+   "base": {
+    "hp": 92,
+    "atk": 120,
+    "def": 115,
+    "spa": 80,
+    "spd": 115,
+    "spe": 138
+   },
+   "gen1_base": [
+    92,
+    120,
+    115,
+    138,
+    98
+   ],
+   "looks_like": "Primeape",
+   "tag": 86,
+   "moves": [
+    {
+     "move": "SUBMISSION",
+     "replaces": "Close Combat",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "BODY SLAM",
+     "replaces": "Behemoth Bash",
+     "note": "strong Normal move"
+    },
+    {
+     "move": "BITE",
+     "replaces": "Crunch",
+     "note": "biting move"
+    },
+    {
+     "move": "REFLECT"
+    }
+   ]
+  },
+  {
+   "id": "eternatus",
+   "name": "ETERNATUS",
+   "display": "Eternatus",
+   "gen": 8,
+   "natdex": 890,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Poison",
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Poison",
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    3,
+    26
+   ],
+   "base": {
+    "hp": 140,
+    "atk": 85,
+    "def": 95,
+    "spa": 145,
+    "spd": 95,
+    "spe": 130
+   },
+   "gen1_base": [
+    140,
+    85,
+    95,
+    130,
+    120
+   ],
+   "looks_like": "Weezing",
+   "tag": 87,
+   "moves": [
+    {
+     "move": "HYPER BEAM",
+     "replaces": "Dynamax Cannon",
+     "note": "strongest special Normal move"
+    },
+    {
+     "move": "SLUDGE",
+     "replaces": "Sludge Bomb",
+     "note": "Poison STAB"
+    },
+    {
+     "move": "FLAMETHROWER"
+    },
+    {
+     "move": "RECOVER"
+    }
+   ]
+  },
+  {
+   "id": "kubfu",
+   "name": "KUBFU",
+   "display": "Kubfu",
+   "gen": 8,
+   "natdex": 891,
+   "class": "sub",
+   "evolves": true,
+   "types": [
+    "Fighting"
+   ],
+   "gen1_types": [
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    1,
+    1
+   ],
+   "base": {
+    "hp": 60,
+    "atk": 90,
+    "def": 60,
+    "spa": 53,
+    "spd": 50,
+    "spe": 72
+   },
+   "gen1_base": [
+    60,
+    90,
+    60,
+    72,
+    52
+   ],
+   "looks_like": "Mankey",
+   "tag": 88,
+   "moves": [
+    {
+     "move": "KARATE CHOP"
+    },
+    {
+     "move": "HEADBUTT"
+    },
+    {
+     "move": "FOCUS ENERGY"
+    },
+    {
+     "move": "BITE"
+    }
+   ]
+  },
+  {
+   "id": "urshifu",
+   "name": "URSHIFU",
+   "display": "Urshifu",
+   "gen": 8,
+   "natdex": 892,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Fighting",
+    "Dark"
+   ],
+   "gen1_types": [
+    "Fighting"
+   ],
+   "gen1_type_ids": [
+    1,
+    1
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 130,
+    "def": 100,
+    "spa": 63,
+    "spd": 60,
+    "spe": 97
+   },
+   "gen1_base": [
+    100,
+    130,
+    100,
+    97,
+    62
+   ],
+   "looks_like": "Machamp",
+   "tag": 89,
+   "moves": [
+    {
+     "move": "SLASH",
+     "replaces": "Wicked Blow",
+     "note": "always-crit move becomes high-crit"
+    },
+    {
+     "move": "SUBMISSION",
+     "replaces": "Close Combat",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "ROCK SLIDE"
+    },
+    {
+     "move": "BITE"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Fighting type"
+  },
+  {
+   "id": "zarude",
+   "name": "ZARUDE",
+   "display": "Zarude",
+   "gen": 8,
+   "natdex": 893,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Dark",
+    "Grass"
+   ],
+   "gen1_types": [
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    22,
+    22
+   ],
+   "base": {
+    "hp": 105,
+    "atk": 120,
+    "def": 105,
+    "spa": 70,
+    "spd": 95,
+    "spe": 105
+   },
+   "gen1_base": [
+    105,
+    120,
+    105,
+    105,
+    82
+   ],
+   "looks_like": "Primeape",
+   "tag": 91,
+   "moves": [
+    {
+     "move": "RAZOR LEAF",
+     "replaces": "Power Whip",
+     "note": "Grass STAB"
+    },
+    {
+     "move": "BITE",
+     "replaces": "Darkest Lariat",
+     "note": "no Dark moves in Gen 1"
+    },
+    {
+     "move": "DRAIN PUNCH"
+    },
+    {
+     "move": "SOFTBOILED",
+     "replaces": "Jungle Healing",
+     "note": "healing move"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Grass type"
+  },
+  {
+   "id": "regieleki",
+   "name": "REGIELEKI",
+   "display": "Regieleki",
+   "gen": 8,
+   "natdex": 894,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Electric"
+   ],
+   "gen1_types": [
+    "Electric"
+   ],
+   "gen1_type_ids": [
+    23,
+    23
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 100,
+    "def": 50,
+    "spa": 100,
+    "spd": 50,
+    "spe": 200
+   },
+   "gen1_base": [
+    80,
+    100,
+    50,
+    200,
+    75
+   ],
+   "looks_like": "Electrode",
+   "tag": 92,
+   "moves": [
+    {
+     "move": "THUNDERBOLT",
+     "replaces": "Thunder Cage",
+     "note": "Electric STAB"
+    },
+    {
+     "move": "THUNDER"
+    },
+    {
+     "move": "QUICK ATTACK",
+     "replaces": "Extreme Speed",
+     "note": "priority Normal move"
+    },
+    {
+     "move": "EXPLOSION"
+    }
+   ]
+  },
+  {
+   "id": "regidrago",
+   "name": "REGIDRAGO",
+   "display": "Regidrago",
+   "gen": 8,
+   "natdex": 895,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    26,
+    26
+   ],
+   "base": {
+    "hp": 200,
+    "atk": 100,
+    "def": 50,
+    "spa": 100,
+    "spd": 50,
+    "spe": 80
+   },
+   "gen1_base": [
+    200,
+    100,
+    50,
+    80,
+    75
+   ],
+   "looks_like": "Dragonite",
+   "tag": 93,
+   "moves": [
+    {
+     "move": "HYPER BEAM",
+     "replaces": "Dragon Energy",
+     "note": "strongest special move"
+    },
+    {
+     "move": "THRASH",
+     "replaces": "Outrage",
+     "note": "same rampage"
+    },
+    {
+     "move": "FIRE BLAST"
+    },
+    {
+     "move": "DRAGON RAGE"
+    }
+   ]
+  },
+  {
+   "id": "glastrier",
+   "name": "GLASTRIER",
+   "display": "Glastrier",
+   "gen": 8,
+   "natdex": 896,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Ice"
+   ],
+   "gen1_types": [
+    "Ice"
+   ],
+   "gen1_type_ids": [
+    25,
+    25
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 145,
+    "def": 130,
+    "spa": 65,
+    "spd": 110,
+    "spe": 30
+   },
+   "gen1_base": [
+    100,
+    145,
+    130,
+    30,
+    88
+   ],
+   "looks_like": "Rapidash",
+   "tag": 94,
+   "moves": [
+    {
+     "move": "ICE PUNCH",
+     "replaces": "Glacial Lance",
+     "note": "physical Ice move"
+    },
+    {
+     "move": "STOMP"
+    },
+    {
+     "move": "EARTHQUAKE",
+     "replaces": "High Horsepower",
+     "note": "Ground coverage"
+    },
+    {
+     "move": "SWORDS DANCE"
+    }
+   ]
+  },
+  {
+   "id": "spectrier",
+   "name": "SPECTRIER",
+   "display": "Spectrier",
+   "gen": 8,
+   "natdex": 897,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Ghost"
+   ],
+   "gen1_types": [
+    "Ghost"
+   ],
+   "gen1_type_ids": [
+    8,
+    8
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 65,
+    "def": 60,
+    "spa": 145,
+    "spd": 80,
+    "spe": 130
+   },
+   "gen1_base": [
+    100,
+    65,
+    60,
+    130,
+    112
+   ],
+   "looks_like": "Ponyta",
+   "tag": 96,
+   "moves": [
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Astral Barrage",
+     "note": "Gen 1 Ghost attacks are weak"
+    },
+    {
+     "move": "HYPNOSIS"
+    },
+    {
+     "move": "DREAM EATER"
+    },
+    {
+     "move": "AGILITY"
+    }
+   ]
+  },
+  {
+   "id": "calyrex",
+   "name": "CALYREX",
+   "display": "Calyrex",
+   "gen": 8,
+   "natdex": 898,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Psychic",
+    "Grass"
+   ],
+   "gen1_types": [
+    "Psychic",
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    24,
+    22
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 80,
+    "def": 80,
+    "spa": 80,
+    "spd": 80,
+    "spe": 80
+   },
+   "gen1_base": [
+    100,
+    80,
+    80,
+    80,
+    80
+   ],
+   "looks_like": "Exeggutor",
+   "tag": 97,
+   "moves": [
+    {
+     "move": "PSYCHIC"
+    },
+    {
+     "move": "MEGA DRAIN",
+     "replaces": "Giga Drain",
+     "note": "draining Grass move"
+    },
+    {
+     "move": "LEECH SEED"
+    },
+    {
+     "move": "LIGHT SCREEN"
+    }
+   ]
+  },
+  {
+   "id": "koraidon",
+   "name": "KORAIDON",
+   "display": "Koraidon",
+   "gen": 9,
+   "natdex": 1007,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Fighting",
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Fighting",
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    1,
+    26
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 135,
+    "def": 115,
+    "spa": 85,
+    "spd": 100,
+    "spe": 135
+   },
+   "gen1_base": [
+    100,
+    135,
+    115,
+    135,
+    92
+   ],
+   "looks_like": "Charizard",
+   "tag": 98,
+   "moves": [
+    {
+     "move": "SUBMISSION",
+     "replaces": "Collision Course",
+     "note": "strong Fighting move"
+    },
+    {
+     "move": "THRASH",
+     "replaces": "Outrage",
+     "note": "same rampage"
+    },
+    {
+     "move": "FIRE PUNCH",
+     "replaces": "Flare Blitz",
+     "note": "Fire coverage without recoil"
+    },
+    {
+     "move": "EARTHQUAKE"
+    }
+   ]
+  },
+  {
+   "id": "miraidon",
+   "name": "MIRAIDON",
+   "display": "Miraidon",
+   "gen": 9,
+   "natdex": 1008,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Electric",
+    "Dragon"
+   ],
+   "gen1_types": [
+    "Electric",
+    "Dragon"
+   ],
+   "gen1_type_ids": [
+    23,
+    26
+   ],
+   "base": {
+    "hp": 100,
+    "atk": 85,
+    "def": 100,
+    "spa": 135,
+    "spd": 115,
+    "spe": 135
+   },
+   "gen1_base": [
+    100,
+    85,
+    100,
+    135,
+    125
+   ],
+   "looks_like": "Jolteon",
+   "tag": 99,
+   "moves": [
+    {
+     "move": "THUNDERBOLT",
+     "replaces": "Electro Drift",
+     "note": "Electric STAB"
+    },
+    {
+     "move": "THUNDER"
+    },
+    {
+     "move": "HYPER BEAM",
+     "replaces": "Draco Meteor",
+     "note": "strongest special move"
+    },
+    {
+     "move": "AGILITY"
+    }
+   ]
+  },
+  {
+   "id": "tinglu",
+   "name": "TING-LU",
+   "display": "Ting-Lu",
+   "gen": 9,
+   "natdex": 1003,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dark",
+    "Ground"
+   ],
+   "gen1_types": [
+    "Ground"
+   ],
+   "gen1_type_ids": [
+    4,
+    4
+   ],
+   "base": {
+    "hp": 155,
+    "atk": 110,
+    "def": 125,
+    "spa": 55,
+    "spd": 80,
+    "spe": 45
+   },
+   "gen1_base": [
+    155,
+    110,
+    125,
+    45,
+    68
+   ],
+   "looks_like": "Rhydon",
+   "tag": 101,
+   "moves": [
+    {
+     "move": "EARTHQUAKE"
+    },
+    {
+     "move": "SUPER FANG",
+     "replaces": "Ruination",
+     "note": "both halve the foe's HP"
+    },
+    {
+     "move": "ROCK SLIDE"
+    },
+    {
+     "move": "BITE",
+     "replaces": "Throat Chop",
+     "note": "no Dark moves in Gen 1"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Ground type"
+  },
+  {
+   "id": "chienpao",
+   "name": "CHIEN-PAO",
+   "display": "Chien-Pao",
+   "gen": 9,
+   "natdex": 1002,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dark",
+    "Ice"
+   ],
+   "gen1_types": [
+    "Ice"
+   ],
+   "gen1_type_ids": [
+    25,
+    25
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 120,
+    "def": 80,
+    "spa": 90,
+    "spd": 65,
+    "spe": 135
+   },
+   "gen1_base": [
+    80,
+    120,
+    80,
+    135,
+    78
+   ],
+   "looks_like": "Persian",
+   "tag": 102,
+   "moves": [
+    {
+     "move": "ICE PUNCH",
+     "replaces": "Icicle Crash",
+     "note": "physical Ice move"
+    },
+    {
+     "move": "SUPER FANG",
+     "replaces": "Ruination",
+     "note": "both halve the foe's HP"
+    },
+    {
+     "move": "QUICK ATTACK",
+     "replaces": "Sucker Punch",
+     "note": "priority move"
+    },
+    {
+     "move": "SWORDS DANCE"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Ice type"
+  },
+  {
+   "id": "wochien",
+   "name": "WO-CHIEN",
+   "display": "Wo-Chien",
+   "gen": 9,
+   "natdex": 1001,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dark",
+    "Grass"
+   ],
+   "gen1_types": [
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    22,
+    22
+   ],
+   "base": {
+    "hp": 85,
+    "atk": 85,
+    "def": 100,
+    "spa": 95,
+    "spd": 135,
+    "spe": 70
+   },
+   "gen1_base": [
+    85,
+    85,
+    100,
+    70,
+    115
+   ],
+   "looks_like": "Tangela",
+   "tag": 103,
+   "moves": [
+    {
+     "move": "MEGA DRAIN",
+     "replaces": "Giga Drain",
+     "note": "draining Grass move"
+    },
+    {
+     "move": "SUPER FANG",
+     "replaces": "Ruination",
+     "note": "both halve the foe's HP"
+    },
+    {
+     "move": "LEECH SEED"
+    },
+    {
+     "move": "STUN SPORE"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Grass type"
+  },
+  {
+   "id": "chiyu",
+   "name": "CHI-YU",
+   "display": "Chi-Yu",
+   "gen": 9,
+   "natdex": 1004,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Dark",
+    "Fire"
+   ],
+   "gen1_types": [
+    "Fire"
+   ],
+   "gen1_type_ids": [
+    20,
+    20
+   ],
+   "base": {
+    "hp": 55,
+    "atk": 80,
+    "def": 80,
+    "spa": 135,
+    "spd": 120,
+    "spe": 100
+   },
+   "gen1_base": [
+    55,
+    80,
+    80,
+    100,
+    128
+   ],
+   "looks_like": "Vulpix",
+   "tag": 104,
+   "moves": [
+    {
+     "move": "FIRE BLAST",
+     "replaces": "Overheat",
+     "note": "strong Fire move"
+    },
+    {
+     "move": "FLAMETHROWER"
+    },
+    {
+     "move": "SUPER FANG",
+     "replaces": "Ruination",
+     "note": "both halve the foe's HP"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Dark Pulse",
+     "note": "no Dark moves in Gen 1"
+    }
+   ],
+   "type_note": "Dark does not exist in Gen 1, so it keeps only its Fire type"
+  },
+  {
+   "id": "ogerpon",
+   "name": "OGERPON",
+   "display": "Ogerpon",
+   "gen": 9,
+   "natdex": 1017,
+   "class": "sub",
+   "evolves": false,
+   "types": [
+    "Grass"
+   ],
+   "gen1_types": [
+    "Grass"
+   ],
+   "gen1_type_ids": [
+    22,
+    22
+   ],
+   "base": {
+    "hp": 80,
+    "atk": 120,
+    "def": 84,
+    "spa": 60,
+    "spd": 96,
+    "spe": 110
+   },
+   "gen1_base": [
+    80,
+    120,
+    84,
+    110,
+    78
+   ],
+   "looks_like": "Exeggutor",
+   "tag": 106,
+   "moves": [
+    {
+     "move": "RAZOR LEAF",
+     "replaces": "Ivy Cudgel",
+     "note": "high-crit Grass move"
+    },
+    {
+     "move": "LOW KICK"
+    },
+    {
+     "move": "SWORDS DANCE"
+    },
+    {
+     "move": "LEECH SEED"
+    }
+   ]
+  },
+  {
+   "id": "terapagos",
+   "name": "TERAPAGOS",
+   "display": "Terapagos",
+   "gen": 9,
+   "natdex": 1024,
+   "class": "restricted",
+   "evolves": false,
+   "types": [
+    "Normal"
+   ],
+   "gen1_types": [
+    "Normal"
+   ],
+   "gen1_type_ids": [
+    0,
+    0
+   ],
+   "base": {
+    "hp": 90,
+    "atk": 65,
+    "def": 85,
+    "spa": 65,
+    "spd": 85,
+    "spe": 60
+   },
+   "gen1_base": [
+    90,
+    65,
+    85,
+    60,
+    75
+   ],
+   "looks_like": "Lapras",
+   "tag": 107,
+   "moves": [
+    {
+     "move": "TRI ATTACK",
+     "replaces": "Tera Starstorm",
+     "note": "special Normal move"
+    },
+    {
+     "move": "ROCK SLIDE",
+     "replaces": "Meteor Beam",
+     "note": "Rock coverage"
+    },
+    {
+     "move": "REST"
+    },
+    {
+     "move": "WITHDRAW"
+    }
+   ]
+  },
+  {
+   "id": "pecharunt",
+   "name": "PECHARUNT",
+   "display": "Pecharunt",
+   "gen": 9,
+   "natdex": 1025,
+   "class": "mythical",
+   "evolves": false,
+   "types": [
+    "Poison",
+    "Ghost"
+   ],
+   "gen1_types": [
+    "Poison",
+    "Ghost"
+   ],
+   "gen1_type_ids": [
+    3,
+    8
+   ],
+   "base": {
+    "hp": 88,
+    "atk": 88,
+    "def": 160,
+    "spa": 88,
+    "spd": 88,
+    "spe": 88
+   },
+   "gen1_base": [
+    88,
+    88,
+    160,
+    88,
+    88
+   ],
+   "looks_like": "Koffing",
+   "tag": 108,
+   "moves": [
+    {
+     "move": "SLUDGE",
+     "replaces": "Malignant Chain",
+     "note": "Poison STAB"
+    },
+    {
+     "move": "NIGHT SHADE",
+     "replaces": "Shadow Ball",
+     "note": "Gen 1 Ghost attacks are weak"
+    },
+    {
+     "move": "TOXIC"
+    },
+    {
+     "move": "RECOVER"
+    }
+   ]
+  }
+ ]
+}
