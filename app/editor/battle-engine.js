@@ -110,6 +110,44 @@ const KBattle = (() => {
   const category = (m) => !m.power && !fxOf(m).fixed && !fxOf(m).ohko ? 'status'
     : (CUR && CUR.split === false ? CLASSIC_SPECIAL.has(m.type) : SPECIAL.has(m.name)) ? 'special' : 'physical';
 
+  // short text for a move card: what the move does besides damage
+  const ST_TXT = { brn: 'burn', frz: 'freeze', par: 'paralyze', psn: 'poison', tox: 'badly poison', slp: 'sleep', cnf: 'confuse', flinch: 'flinch' };
+  const STAT_SHORT = { atk: 'Atk', def: 'Def', spd: 'Spe', spc: 'Spc', acc: 'Acc', eva: 'Eva' };
+  const signed = (o) => Object.entries(o).map(([k, v]) => `${STAT_SHORT[k]} ${v > 0 ? '+' : ''}${v}`).join(', ');
+  function describe(mv) {
+    const f = fxOf(mv), out = [];
+    if (f.prio > 0) out.push('Goes first'); if (f.prio < 0) out.push('Goes last');
+    if (f.sec) { const [w, p] = f.sec; out.push(STAT_SHORT[w] ? `${p}% foe ${STAT_SHORT[w]} -1` : `${p}% ${ST_TXT[w]}`); }
+    if (f.secType) out.push(`${f.secType[1]}% if user is ${f.secType[0][0] + f.secType[0].slice(1).toLowerCase()}`);
+    if (f.atkOrDef) out.push(`${f.atkOrDef}% foe Atk or Def -1`);
+    if (f.heatRush) out.push('30% burn; Fire users 40% Spc +1');
+    if (f.selfHit) out.push(`User ${signed(f.selfHit)}`);
+    if (f.status) out.push(`${ST_TXT[f.status][0].toUpperCase() + ST_TXT[f.status].slice(1)}s the foe`);
+    if (f.foe) out.push(`Foe ${signed(f.foe)}`);
+    if (f.self && Object.keys(f.self).length) out.push(`User ${signed(f.self)}`);
+    if (f.healFrac) out.push(`Heals 1/${f.healFrac} HP`);
+    if (f.heal) out.push('Heals 1/2 HP'); if (f.rest) out.push('Full heal, sleeps 2 turns');
+    if (f.curl) out.push('Super effective hits land as normal');
+    if (f.crit) out.push('High crit rate');
+    if (f.hits) out.push(f.hits[0] === f.hits[1] ? `Hits ${f.hits[0]} times` : `Hits ${f.hits[0]}-${f.hits[1]} times`);
+    if (f.fixed) out.push(f.fixed === 'level' ? 'Damage = user level' : f.fixed === 'half' ? 'Halves foe HP' : f.fixed === 'twothirds' ? 'Takes 2/3 of foe HP' : f.fixed === 'psywave' ? 'Random up to 1.5x level' : `Always ${f.fixed} HP`);
+    if (f.ohko) out.push('One-hit KO (fails on faster foes)');
+    if (f.drain) out.push('Drains 1/2 damage'); if (f.needSleep) out.push('Only on sleeping foes');
+    if (f.recoil) out.push(`Recoil 1/${f.recoil} of damage`); if (f.missRecoil) out.push(`Miss: lose 1/${f.missRecoil} HP`);
+    if (f.crash) out.push('Crash damage on miss'); if (f.recharge) out.push('Recharge next turn');
+    if (f.charge) out.push(f.hide ? 'Turn 1 hides, hits turn 2' : 'Charges turn 1, hits turn 2');
+    if (f.trap) out.push('Traps 2-5 turns'); if (f.rampage) out.push('2-3 turns, then confused');
+    if (f.boom) out.push('User faints'); if (f.sure) out.push('Never misses');
+    if (f.screen) out.push(f.screen === 'reflect' ? 'Halves physical damage, 5 turns' : 'Halves special damage, 5 turns');
+    if (f.sub) out.push('Substitute (1/4 HP)'); if (f.seed) out.push('Drains 1/16 HP each turn'); if (f.haze) out.push('Resets all stat changes');
+    if (f.mist) out.push('Blocks stat drops'); if (f.focus) out.push('Higher crit rate');
+    if (f.siphon) out.push('Cures user\'s status'); if (f.firewall) out.push('Double power on burned foes');
+    if (f.disable) out.push('Disables a foe move'); if (f.mimic) out.push('Copies a foe move'); if (f.transform) out.push('Becomes the foe');
+    if (f.metronome) out.push('Random move'); if (f.mirror) out.push('Uses foe\'s last move'); if (f.conversion) out.push('Changes type');
+    if (f.counter) out.push('Returns 2x physical damage'); if (f.bide) out.push('Stores 2 turns, returns 2x');
+    if (f.splash) out.push('No effect');
+    return out.join(' · ');
+  }
   // ---------- rng (mulberry32) ----------
   function rngFrom(seed) {
     let a = seed >>> 0;
@@ -622,6 +660,6 @@ const KBattle = (() => {
     return v;
   }
 
-  return { create, step, requests, bench, usableMoves, aiChoose, monAt, effectiveness, category, targetKind, normType, fxOf, alive, estDamagePct, rngFrom };
+  return { describe, create, step, requests, bench, usableMoves, aiChoose, monAt, effectiveness, category, targetKind, normType, fxOf, alive, estDamagePct, rngFrom };
 })();
 if (typeof module !== 'undefined') module.exports = KBattle;

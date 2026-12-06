@@ -272,7 +272,7 @@ const KBUI = (() => {
   // ---------- battle screen (Gen 1 style; sprites come from the player's own ROM) ----------
   let ROM = null, romTried = false;
   const TOKEN = new URLSearchParams(location.search).get('t') || '';
-  const BATTLE_VER = 'v30';
+  const BATTLE_VER = 'v31';
   let romWhy = [];
   const romOk = (r, src) => {
     if (!r || !r.length) { if (src) romWhy.push(src + ': no file'); return false; }
@@ -383,7 +383,7 @@ const KBUI = (() => {
   const STG_TXT = { atk: 'Atk', def: 'Def', spd: 'Spe', spc: 'Spc', acc: 'Acc', eva: 'Eva' };
   const stages = (m) => Object.entries(m.boost || {}).filter(([, n]) => n).map(([k, n]) => `<span class="${n > 0 ? 'up' : 'dn'}">${STG_TXT[k]} ${n > 0 ? '+' : ''}${n}</span>`).join(' ');
   const statRow = (m) => `<div class="srow"><span>HP ${m.maxhp}</span><span>Atk ${m.stats.atk}</span><span>Def ${m.stats.def}</span><span>Spe ${m.stats.spd}</span><span>Spc ${m.stats.spc}</span></div>`;
-  const moveList = (m) => `<div class="mlist">${m.moves.map((mv) => `<span style="border-color:${TYPE_COLOR[mv.type] || '#666'}">${esc(mv.name)} <small>${cap(mv.type)} ${CAT_TXT[KBattle.category(mv)]}${mv.power > 1 ? ' ' + mv.power : ''} · ${mv.pp}/${mv.maxpp}</small></span>`).join('')}</div>`;
+  const moveList = (m) => `<div class="mlist">${m.moves.map((mv) => `<span style="border-color:${TYPE_COLOR[mv.type] || '#666'}">${esc(mv.name)} <small>${cap(mv.type)} ${CAT_TXT[KBattle.category(mv)]}${mv.power > 1 ? ' ' + mv.power : ''} · ${mv.pp}/${mv.maxpp}${KBattle.describe(mv) ? ' · ' + esc(KBattle.describe(mv)) : ''}</small></span>`).join('')}</div>`;
   const hpBar = (p) => `<span class="mbar"><i style="width:${(Math.max(0, p) * 100).toFixed(1)}%;background:${p > .5 ? '#3cb043' : p > .2 ? '#e0b000' : '#d02020'}"></i></span>`;
   function seenMoves(B, si, idx) { const set = []; for (const e of B.log) if (e.t === 'use' && e.side === si && e.idx === idx && e.move && !set.includes(e.move)) set.push(e.move); return set; }
   const SCR_TXT = { reflect: 'Reflect', light: 'Light Screen' };
@@ -532,7 +532,7 @@ const KBUI = (() => {
       const k = effKind(mv, foes), col = EFF_COL[k];
       return `<button class="mv eff-${k}" style="border-color:${col};background:${col}22" ${usable.includes(i) ? '' : 'disabled'} onclick="KBUI.pickMove(${si},${r.slot},${i})">
         <span class="mvtop"><b>${esc(mv.name)}</b>${catBadge(mv)}</span>
-        <span class="mvbot">${typeChip(mv.type)}<small>${mv.power > 1 ? 'Pow ' + mv.power + ' · ' : ''}${mv.acc ? 'Acc ' + mv.acc + '% · ' : ''}${mv.pp}/${mv.maxpp} PP</small><i class="effl" style="background:${col}">${EFF_TXT[k]}</i></span></button>`;
+        <span class="mvbot">${typeChip(mv.type)}<small>${mv.power > 1 ? 'Pow ' + mv.power + ' · ' : ''}${mv.acc ? 'Acc ' + mv.acc + '% · ' : ''}${mv.pp}/${mv.maxpp} PP</small><i class="effl" style="background:${col}">${EFF_TXT[k]}</i></span>${KBattle.describe(mv) ? `<span class="mvfx">${esc(KBattle.describe(mv))}</span>` : ''}</button>`;
     }).join('');
     const struggle = !usable.length ? `<button class="mv" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'move',move:-1})">STRUGGLE</button>` : '';
     const canSwitch = !(m.v && m.v.trapped > 0);
