@@ -105,6 +105,24 @@
   .gspr.drop { animation:gdr .52s ease-in forwards; } @keyframes gdr { to { transform:translateY(80%); opacity:0; clip-path:inset(0 0 100% 0); } }
   .gscene.shake { animation:gsh .26s; } @keyframes gsh { 25% { transform:translateX(-4px); } 75% { transform:translateX(4px); } }
   .glog summary { margin-top:8px; } .linkish { color:var(--acc); text-decoration:underline; cursor:pointer; }
+  .mv { border:2px solid #8a8f98; gap:4px; }
+  .mvtop, .mvbot { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .mvtop b { flex:1; min-width:0; } .cat, .effl { flex-shrink:0; }
+  .effkey { display:flex; gap:4px; flex-wrap:wrap; font-size:10px; margin:2px 0 4px; } .effkey i { font-style:normal; color:#111; padding:0 5px; border-radius:4px; font-weight:700; }
+  .cat { font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; color:#fff; }
+  .cat.physical { background:#c8502a; } .cat.special { background:#3a6fd8; } .cat.status { background:#777; }
+  .effl { font-style:normal; font-size:10px; font-weight:700; color:#111; padding:1px 5px; border-radius:4px; margin-left:auto; }
+  .finfo { margin:8px 0; } .finfo summary { cursor:pointer; font-weight:600; }
+  .fcard, .swcard { border:1px solid var(--line, #444); border-radius:8px; padding:6px 8px; margin:6px 0; font-size:13px; }
+  .fcard.foe { border-left:4px solid #d84a4a; } .fcard.mine { border-left:4px solid #3a6fd8; }
+  .fhead { display:flex; align-items:center; gap:6px; flex-wrap:wrap; } .fhp { margin-left:auto; font-variant-numeric:tabular-nums; }
+  .fst { color:#e8c840; font-size:12px; margin-top:2px; } .fstg { font-size:12px; margin-top:2px; }
+  .fstg .up { color:#3cb043; } .fstg .dn { color:#d84a4a; } .fseen { font-size:12px; margin-top:2px; }
+  .srow { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; margin-top:3px; font-variant-numeric:tabular-nums; }
+  .mlist { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:5px 0; }
+  .mlist span { border-left:4px solid #666; padding:1px 5px; font-size:12px; } .mlist small { display:block; color:var(--dim); font-size:10px; }
+  .mbar { flex:1; height:6px; background:#333; border-radius:3px; overflow:hidden; } .mbar i { display:block; height:100%; }
+  .swgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:6px; } .swcard button { width:100%; margin-top:4px; }
 </style>
 </head>
 <body>

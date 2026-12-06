@@ -285,6 +285,65 @@ const KBUI = (() => {
   const snapshot = (B) => ({ act: B.sides.map((s) => [...s.active]), hp: B.sides.map((s) => s.team.map((m) => m.hp)), gone: B.sides.map((s) => s.team.map((m) => m.hp <= 0)) });
   const typeChip = (t) => `<span class="ty" style="background:${TYPE_COLOR[t] || '#666'}">${cap(t)}</span>`;
   const STAT_TXT = { slp: 'SLP', par: 'PAR', psn: 'PSN', tox: 'PSN', brn: 'BRN', frz: 'FRZ' };
+  const EFF_COL = { status: '#e8c840', none: '#d84a4a', super: '#3cb043', weak: '#e08a2a', normal: '#8a8f98' };
+  const EFF_TXT = { status: 'Status', none: 'No effect', super: 'Super ×2', weak: 'Weak ×½', normal: 'Neutral ×1' };
+  const CAT_TXT = { physical: 'PHYS', special: 'SPEC', status: 'STATUS' };
+  const catBadge = (mv) => { const c = KBattle.category(mv); return `<span class="cat ${c}">${CAT_TXT[c]}</span>`; };
+  function effKind(mv, foes) {
+    if (KBattle.category(mv) === 'status') return 'status';
+    const effs = foes.map((t) => KBattle.effectiveness(mv.type === 'TRI' ? '' : mv.type, t.types));
+    if (!effs.length) return 'normal';
+    const e = Math.max(...effs);
+    return e === 0 ? 'none' : e >= 2 ? 'super' : e < 1 ? 'weak' : 'normal';
+  }
+  // status text with turn counters (counted turns are what a player could count too)
+  function statusLine(B, m, mine) {
+    const out = [];
+    if (m.status === 'slp') out.push(`Asleep${m.slpFor ? ` · ${m.slpFor} turn${m.slpFor > 1 ? 's' : ''} so far` : ''}${mine ? ` (wakes in ≤${m.slp})` : ''}`);
+    else if (m.status === 'tox') out.push(`Badly poisoned · next hit ${m.tox + 1}/16 HP`);
+    else if (m.status === 'psn') out.push('Poisoned (1/16 HP a turn)');
+    else if (m.status === 'brn') out.push('Burned (attack halved, 1/16 HP a turn)');
+    else if (m.status === 'par') out.push('Paralyzed (speed ÷4, 25% no move)');
+    else if (m.status === 'frz') out.push('Frozen (fire moves thaw it)');
+    const v = m.v || {};
+    if (v.cnf > 0) out.push(`Confused${v.cnfFor ? ` · ${v.cnfFor} turn${v.cnfFor > 1 ? 's' : ''} so far` : ''}`);
+    if (v.trapped > 0) out.push(`Trapped · ${v.trapped} more turn${v.trapped > 1 ? 's' : ''}`);
+    if (v.seed) out.push('Seeded');
+    if (v.sub) out.push(`Substitute (${v.sub - 1} HP)`);
+    if (v.disable) out.push(`${esc(m.moves[v.disable.move]?.name || 'A move')} disabled`);
+    if (v.focus) out.push('Focus Energy');
+    if (v.mist) out.push('Mist');
+    if (v.recharge) out.push('Must recharge');
+    if (v.charge) out.push('Charging');
+    if (v.rampage) out.push(`Thrashing · ${v.rampage.turns} more`);
+    if (v.bide) out.push('Storing energy');
+    return out;
+  }
+  const STG_TXT = { atk: 'Atk', def: 'Def', spd: 'Spe', spc: 'Spc', acc: 'Acc', eva: 'Eva' };
+  const stages = (m) => Object.entries(m.boost || {}).filter(([, n]) => n).map(([k, n]) => `<span class="${n > 0 ? 'up' : 'dn'}">${STG_TXT[k]} ${n > 0 ? '+' : ''}${n}</span>`).join(' ');
+  const statRow = (m) => `<div class="srow"><span>HP ${m.maxhp}</span><span>Atk ${m.stats.atk}</span><span>Def ${m.stats.def}</span><span>Spe ${m.stats.spd}</span><span>Spc ${m.stats.spc}</span></div>`;
+  const moveList = (m) => `<div class="mlist">${m.moves.map((mv) => `<span style="border-color:${TYPE_COLOR[mv.type] || '#666'}">${esc(mv.name)} <small>${cap(mv.type)} ${CAT_TXT[KBattle.category(mv)]}${mv.power > 1 ? ' ' + mv.power : ''} · ${mv.pp}/${mv.maxpp}</small></span>`).join('')}</div>`;
+  const hpBar = (p) => `<span class="mbar"><i style="width:${(Math.max(0, p) * 100).toFixed(1)}%;background:${p > .5 ? '#3cb043' : p > .2 ? '#e0b000' : '#d02020'}"></i></span>`;
+  function seenMoves(B, si, idx) { const set = []; for (const e of B.log) if (e.t === 'use' && e.side === si && e.idx === idx && e.move && !set.includes(e.move)) set.push(e.move); return set; }
+  const SCR_TXT = { reflect: 'Reflect', light: 'Light Screen' };
+  const screensTxt = (s) => Object.entries(s.screens || {}).map(([k, n]) => `${SCR_TXT[k] || k} · ${n} turn${n > 1 ? 's' : ''} left`).join(', ');
+  // card for a Pokémon on the field: foes show only what you could know
+  function fieldCard(B, si, slot, mine) {
+    const m = KBattle.monAt(B, si, slot); if (!m || m.hp <= 0) return '';
+    const st = statusLine(B, m, mine), stg = stages(m);
+    const seen = mine ? [] : seenMoves(B, si, m.idx);
+    return `<div class="fcard ${mine ? 'mine' : 'foe'}"><div class="fhead"><b>${esc(m.name)}</b> <span class="dim">Lv ${m.level}</span> ${m.types.filter((t, i, a) => a.indexOf(t) === i).map(typeChip).join('')}
+      <span class="fhp">${mine ? `${m.hp}/${m.maxhp}` : Math.ceil(m.hp / m.maxhp * 100) + '%'}</span></div>
+      ${st.length ? `<div class="fst">${st.join(' · ')}</div>` : ''}${stg ? `<div class="fstg">${stg}</div>` : ''}
+      ${mine ? statRow(m) : `<div class="dim fseen">Moves seen: ${seen.length ? seen.map(esc).join(', ') : 'none yet'}</div>`}</div>`;
+  }
+  function fieldInfo(B) {
+    const me = BT.me, them = 1 - me;
+    const scr = [them, me].map((si) => { const t = screensTxt(B.sides[si]); return t ? `<div class="dim">${esc(B.sides[si].name)}: ${t}</div>` : ''; }).join('');
+    const foes = B.sides[them].active.map((_, s) => fieldCard(B, them, s, BT.mode === 'local')).join('');
+    const mine = B.sides[me].active.map((_, s) => fieldCard(B, me, s, true)).join('');
+    return `<details class="finfo" ${ST.infoOpen === false ? '' : 'open'} ontoggle="KBUI.infoToggle(this.open)"><summary>Battle info</summary>${foes}${mine}${scr}</details>`;
+  }
   function infoBox(B, si, slot, mine) {
     const V = BT.view, idx = V.act[si][slot]; if (idx === undefined || idx < 0) return '';
     if (V.gone[si][idx]) return '';
@@ -319,6 +378,7 @@ const KBUI = (() => {
       <div class="row" style="justify-content:space-between;margin-top:0"><b>${esc(BT.fmt.name)}</b><span class="dim">Turn ${B.turn}</span><button onclick="KBUI.quit()">${B.over ? 'Back' : 'Forfeit'}</button></div>
       <div class="gwrap"><div class="gscene ${B.doubles ? 'dbl' : ''}" id="gscene">${sceneHTML(B)}</div>
       <div class="gtext" id="gtext" onclick="KBUI.skip()">${esc(last)}</div></div>
+      ${BT.playing ? '' : fieldInfo(B)}
       ${!ROM ? `<p class="dim">No sprites yet: <label class="linkish">pick your Kestrel Blue / PureBlue game file<input type="file" accept=".gb,.gbc" style="display:none" onchange="KBUI.pickRom(this)"></label> to show the Pokémon (it stays on this device).</p>` : ''}
       ${BT.playing ? '<p class="dim" style="text-align:center">Tap the text to speed up</p>' : B.over ? `<div class="row"><b class="${B.winner === me || BT.mode === 'local' ? 'ok' : 'warn'}">${B.winner < 0 ? 'Draw!' : esc(B.sides[B.winner].name) + ' won!'}</b>
         ${BT.mode !== 'online' ? '<button class="primary" onclick="KBUI.rematch()">Rematch</button>' : ''}<button onclick="KBUI.quit()">New battle</button></div>`
@@ -382,8 +442,11 @@ const KBUI = (() => {
     if (!r) return `<div class="ctl">${head}</div>`;
     const taken = draft.filter((c) => c.kind === 'switch').map((c) => c.to);
     const benchBtns = (label) => KBattle.bench(B, si).filter((i) => !taken.includes(i)).map((i) => { const m = B.sides[si].team[i];
-      return `<button class="sw" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'switch',to:${i}})">${label} ${esc(m.name)} <small>${m.hp}/${m.maxhp} ${m.status ? m.status.toUpperCase() : ''}</small></button>`; }).join('');
-    if (r.kind === 'replace') return `<div class="ctl">${head}<p>Choose who goes in${B.doubles ? ` (slot ${r.slot + 1})` : ''}:</p><div class="mvgrid">${benchBtns('Send')}</div></div>`;
+      return `<div class="swcard"><div class="fhead"><b>${esc(m.name)}</b> <span class="dim">Lv ${m.level}</span> ${m.types.filter((t, k, a) => a.indexOf(t) === k).map(typeChip).join('')}
+        ${m.status ? `<span class="gst">${STAT_TXT[m.status]}</span>` : ''}</div>
+        <div class="fhead">${hpBar(m.hp / m.maxhp)}<span class="fhp">${m.hp}/${m.maxhp}</span></div>${statRow(m)}${moveList(m)}
+        <button class="primary" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'switch',to:${i}})">${label} ${esc(m.name)}</button></div>`; }).join('');
+    if (r.kind === 'replace') return `<div class="ctl">${head}<p>Choose who goes in${B.doubles ? ` (slot ${r.slot + 1})` : ''}:</p><div class="swgrid">${benchBtns('Send in')}</div></div>`;
     const m = KBattle.monAt(B, si, r.slot);
     if (r.kind === 'forced') return `<div class="ctl">${head}<p>${esc(m.name)} is busy this turn.</p><button class="primary" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'forced'})">Continue</button></div>`;
     if (BT.target && BT.target.si === si) {
@@ -398,15 +461,15 @@ const KBUI = (() => {
     const foes = B.sides[1 - si].active.map((ti, slot) => KBattle.monAt(B, 1 - si, slot)).filter(KBattle.alive);
     const usable = KBattle.usableMoves(m);
     const mvBtns = m.moves.map((mv, i) => {
-      const effs = foes.map((t) => KBattle.effectiveness(mv.type === 'TRI' ? '' : mv.type, t.types));
-      const e = KBattle.category(mv) === 'status' || !effs.length ? '' : Math.max(...effs) >= 2 ? '<b class="ok">super</b>' : Math.max(...effs) === 0 ? '<b class="warn">no effect</b>' : Math.max(...effs) < 1 ? '<span class="dim">weak</span>' : '';
-      return `<button class="mv" style="border-left:5px solid ${TYPE_COLOR[mv.type] || '#666'}" ${usable.includes(i) ? '' : 'disabled'} onclick="KBUI.pickMove(${si},${r.slot},${i})">
-        <span>${esc(mv.name)}</span><small>${cap(mv.type)} · ${KBattle.category(mv) === 'status' ? 'status' : (KBattle.category(mv) === 'special' ? 'spec ' : 'phys ') + (mv.power > 1 ? mv.power : '—')} · ${mv.pp}/${mv.maxpp} PP ${e}</small></button>`;
+      const k = effKind(mv, foes), col = EFF_COL[k];
+      return `<button class="mv eff-${k}" style="border-color:${col};background:${col}22" ${usable.includes(i) ? '' : 'disabled'} onclick="KBUI.pickMove(${si},${r.slot},${i})">
+        <span class="mvtop"><b>${esc(mv.name)}</b>${catBadge(mv)}</span>
+        <span class="mvbot">${typeChip(mv.type)}<small>${mv.power > 1 ? 'Pow ' + mv.power + ' · ' : ''}${mv.acc ? 'Acc ' + mv.acc + '% · ' : ''}${mv.pp}/${mv.maxpp} PP</small><i class="effl" style="background:${col}">${EFF_TXT[k]}</i></span></button>`;
     }).join('');
     const struggle = !usable.length ? `<button class="mv" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'move',move:-1})">STRUGGLE</button>` : '';
     const canSwitch = !(m.v && m.v.trapped > 0);
-    return `<div class="ctl">${head}<p>What will <b>${esc(m.name)}</b> do?</p><div class="mvgrid">${mvBtns}${struggle}</div>
-      ${canSwitch && KBattle.bench(B, si).filter((i) => !taken.includes(i)).length ? `<details><summary>Switch</summary><div class="mvgrid">${benchBtns('Go')}</div></details>` : ''}
+    return `<div class="ctl">${head}<p>What will <b>${esc(m.name)}</b> do?</p><div class="effkey">${['super','normal','weak','none','status'].map((k) => `<i style="background:${EFF_COL[k]}">${EFF_TXT[k]}</i>`).join('')}</div><div class="mvgrid">${mvBtns}${struggle}</div>
+      ${canSwitch && KBattle.bench(B, si).filter((i) => !taken.includes(i)).length ? `<details class="swdet"><summary>Switch (see your team)</summary><div class="swgrid">${benchBtns('Go')}</div></details>` : ''}
       ${draft.length ? `<button onclick="KBUI.undo(${si})">Back</button>` : ''}</div>`;
   }
   function pickMove(si, slot, i) {
@@ -520,6 +583,7 @@ const KBUI = (() => {
   function host() { const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 5; i++) c += cs[Math.floor(Math.random() * cs.length)]; connect(c, true); }
   function join() { const c = (document.getElementById('roomcode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 3) { ST.msg = 'Type the room code first.'; return rerender(); } ST.room = c; connect(c, false); }
 
-  return { skip, pickRom, render, set, togglePick, copyCode, start, prevPick, prevDone, choose, pickMove, untarget, undo, rematch, quit, host, join,
+  function infoToggle(o) { ST.infoOpen = o; }
+  return { infoToggle, skip, pickRom, render, set, togglePick, copyCode, start, prevPick, prevDone, choose, pickMove, untarget, undo, rematch, quit, host, join,
     setRerender: (f) => { rerender = f; }, FORMATS, validate, fromSave, randomTeam, _state: () => ({ ST, BT }) };
 })();

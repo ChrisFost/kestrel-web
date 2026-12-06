@@ -235,7 +235,8 @@ const KBattle = (() => {
     }
     // ----- status checks -----
     if (m.status === 'slp') {
-      if (--m.slp <= 0) { m.status = ''; say(B, `${label(B, m)} woke up!`); } else say(B, `${label(B, m)} is fast asleep.`);
+      m.slpFor = (m.slpFor || 0) + 1;
+      if (--m.slp <= 0) { m.status = ''; m.slpFor = 0; say(B, `${label(B, m)} woke up!`); } else say(B, `${label(B, m)} is fast asleep.`);
       m.v.charge = null; m.v.rampage = null; return; // Gen 1: waking takes the turn
     }
     if (m.status === 'frz') {
@@ -244,7 +245,8 @@ const KBattle = (() => {
     }
     if (m.v.flinch) { m.v.flinch = 0; say(B, `${label(B, m)} flinched!`); m.v.charge = null; return; }
     if (m.v.cnf > 0) {
-      if (--m.v.cnf <= 0) say(B, `${label(B, m)} snapped out of confusion!`);
+      m.v.cnfFor = (m.v.cnfFor || 0) + 1;
+      if (--m.v.cnf <= 0) { m.v.cnfFor = 0; say(B, `${label(B, m)} snapped out of confusion!`); }
       else {
         say(B, `${label(B, m)} is confused!`);
         if (B.rng.chance(50)) {
@@ -273,7 +275,7 @@ const KBattle = (() => {
     const f = fxOf(used);
     // two-turn moves: first turn
     if (f.charge && !m.v.charge) {
-      B.log.push({ t: 'use', side: m.side, idx: m.idx, type: used.type }); say(B, `${label(B, m)} used ${used.name}!`); say(B, `${label(B, m)} ${f.charge}!`);
+      B.log.push({ t: 'use', side: m.side, idx: m.idx, type: used.type, move: used.name }); say(B, `${label(B, m)} used ${used.name}!`); say(B, `${label(B, m)} ${f.charge}!`);
       m.v.charge = { move: mvIdx, target: a.c.target }; if (f.hide) m.v.hide = 1; return;
     }
     if (m.v.charge) { m.v.charge = null; m.v.hide = 0; }
@@ -284,7 +286,7 @@ const KBattle = (() => {
       const t = foesOf(B, m)[0]; if (!t || !dmg) { say(B, 'But it failed!'); return; }
       hurt(B, t, dmg, m); return;
     }
-    B.log.push({ t: 'use', side: m.side, idx: m.idx, type: used.type });
+    B.log.push({ t: 'use', side: m.side, idx: m.idx, type: used.type, move: used.name });
     say(B, `${label(B, m)} used ${used.name}!`);
     m.v.lastMove = used;
     for (const t of foesOf(B, m)) t.v.lastSeenMove = used;
@@ -301,7 +303,7 @@ const KBattle = (() => {
     if (f.recharge && hitAny && targets.some(alive)) m.v.recharge = 1; // Gen 1: no recharge after a KO
   }
   function finishRampage(B, m) {
-    if (m.v.rampage && --m.v.rampage.turns <= 0) { m.v.rampage = null; if (alive(m)) { m.v.cnf = 2 + B.rng.int(4); say(B, `${label(B, m)} became confused due to fatigue!`); } }
+    if (m.v.rampage && --m.v.rampage.turns <= 0) { m.v.rampage = null; if (alive(m)) { m.v.cnf = 2 + B.rng.int(4); m.v.cnfFor = 0; say(B, `${label(B, m)} became confused due to fatigue!`); } }
   }
   function pickTargets(B, m, mv, target) {
     const tk = targetKind(mv);
@@ -412,7 +414,7 @@ const KBattle = (() => {
   }
   function heal(B, m, h) { const d = Math.min(m.maxhp - m.hp, h); m.hp += d; B.log.push({ t: 'hp', side: m.side, idx: m.idx, hp: m.hp }); return d; }
   function setStatus(B, t, st, quiet) {
-    if (st === 'cnf') { if (t.v.cnf > 0) { if (!quiet) say(B, `${label(B, t)} is already confused!`); return false; } t.v.cnf = 2 + B.rng.int(4); say(B, `${label(B, t)} became confused!`); return true; }
+    if (st === 'cnf') { if (t.v.cnf > 0) { if (!quiet) say(B, `${label(B, t)} is already confused!`); return false; } t.v.cnf = 2 + B.rng.int(4); t.v.cnfFor = 0; say(B, `${label(B, t)} became confused!`); return true; }
     if (st === 'flinch') { t.v.flinch = 1; return true; }
     if (t.status) { if (!quiet) say(B, `${label(B, t)} already has a status problem.`); return false; }
     if ((st === 'psn' || st === 'tox') && t.types.includes('POISON')) { if (!quiet) say(B, `It doesn't affect ${label(B, t)}...`); return false; }
@@ -420,7 +422,7 @@ const KBattle = (() => {
     if (st === 'frz' && t.types.includes('ICE')) return false;
     if (t.v.sub && !quiet) { say(B, 'But it failed!'); return false; }
     t.status = st; if (st === 'tox') { t.tox = 0; }
-    if (st === 'slp') t.slp = 1 + B.rng.int(7);
+    if (st === 'slp') { t.slp = 1 + B.rng.int(7); t.slpFor = 0; }
     say(B, `${label(B, t)} ${STATUS_NAME[st]}!`);
     return true;
   }
@@ -442,13 +444,13 @@ const KBattle = (() => {
   function selfMove(B, m, mv, f) {
     if (f.self) { for (const [k, v] of Object.entries(f.self)) boost(B, m, k, v); return true; }
     if (f.heal) { if (m.hp >= m.maxhp) { say(B, 'But it failed!'); return false; } heal(B, m, Math.floor(m.maxhp / 2)); say(B, `${label(B, m)} regained health!`); return true; }
-    if (f.rest) { if (m.hp >= m.maxhp) { say(B, 'But it failed!'); return false; } heal(B, m, m.maxhp); m.status = 'slp'; m.slp = 2; m.tox = 0; say(B, `${label(B, m)} started sleeping!`); return true; }
+    if (f.rest) { if (m.hp >= m.maxhp) { say(B, 'But it failed!'); return false; } heal(B, m, m.maxhp); m.status = 'slp'; m.slp = 2; m.slpFor = 0; m.tox = 0; say(B, `${label(B, m)} started sleeping!`); return true; }
     if (f.screen) { const s = B.sides[m.side]; if (s.screens[f.screen]) { say(B, 'But it failed!'); return false; } s.screens[f.screen] = 5; say(B, `${label(B, m)} is protected by ${mv.name}!`); return true; }
     if (f.sub) { const c = Math.floor(m.maxhp / 4); if (m.v.sub || m.hp <= c) { say(B, 'But it failed!'); return false; } m.hp -= c; m.v.sub = c + 1; B.log.push({ t: 'hp', side: m.side, idx: m.idx, hp: m.hp }); say(B, `${label(B, m)} made a substitute!`); return true; }
     if (f.mist) { m.v.mist = 1; say(B, `${label(B, m)} is shrouded in mist!`); return true; }
     if (f.focus) { m.v.focus = 1; say(B, `${label(B, m)} is getting pumped!`); return true; }
     if (f.haze) {
-      for (const s of B.sides) for (const i of s.active) { const x = s.team[i]; if (!x) continue; x.boost = { atk: 0, def: 0, spd: 0, spc: 0, acc: 0, eva: 0 }; x.v.cnf = 0; x.v.seed = 0; x.v.focus = 0; x.v.mist = 0; x.v.disable = null; }
+      for (const s of B.sides) for (const i of s.active) { const x = s.team[i]; if (!x) continue; x.boost = { atk: 0, def: 0, spd: 0, spc: 0, acc: 0, eva: 0 }; x.v.cnf = 0; x.v.cnfFor = 0; x.v.seed = 0; x.v.focus = 0; x.v.mist = 0; x.v.disable = null; }
       for (const s of B.sides) s.screens = {};
       say(B, 'All stat changes were eliminated!'); return true;
     }
