@@ -779,7 +779,7 @@ const KB = { rom: null, bps: null, what: null,
   async readFile(f) { let name = f.name, buf = await f.arrayBuffer(); if (/\.zip$/i.test(name)) { const r = await unzipFirstRom(buf); buf = r.data; } return new Uint8Array(buf); },
   refresh() {
     $('#kb-bps-step').classList.toggle('hidden', this.what !== 'blue');
-    $('#kb-go').disabled = !(this.what === 'pure' || (this.what === 'blue' && this.bps));
+    $('#kb-go').disabled = !(this.what === 'pure' || this.what === 'blue');
   },
 };
 $('#btn-kblue').addEventListener('click', () => Setup.open());
@@ -804,10 +804,11 @@ $('#kb-go').addEventListener('click', async () => {
   const kind = (document.querySelector('input[name=kb-kind]:checked') || {}).value || 'split';
   $('#kb-st').textContent = 'Working…';
   try {
+    if (KB.what === 'blue' && !KB.bps) { $('#kb-st').textContent = 'Downloading the official PureBlue 2.7.8 patch…'; KB.bps = await KestrelBlue.fetchBps(await setting('relay', '') || window.KESTREL_RELAY || ''); }
     const r = await KestrelBlue.build(KB.rom, kind, KB.bps);
     await Library.addBytes(r.file, r.rom.buffer.slice(r.rom.byteOffset, r.rom.byteOffset + r.rom.byteLength), r.name);
     $('#kb-st').textContent = '✓ ' + r.name + ' added to your games.';
-  } catch (err) { $('#kb-st').textContent = '✗ ' + (err.message === 'need-bps' ? 'Pick the PureBlue 2.7.8 patch first.' : (err.message || err)); }
+  } catch (err) { $('#kb-st').textContent = '✗ ' + (err.message === 'need-bps' ? 'Could not download the PureBlue patch (offline?). Pick it by hand above.' : (err.message || err)); }
 });
 $('#kblue-sheet').addEventListener('click', (e) => { if (e.target.dataset && e.target.dataset.act === 'close') closeSheets(); });
 
@@ -840,6 +841,13 @@ const Setup = {
     let made = 0;
     if (!this.pure && this.blue) {
       for (const p of this.bps) { try { const out = KestrelBlue.bps(this.blue, p); if (await KestrelBlue.identify(out) === 'pure') { this.pure = out; await Library.addBytes('PureBlue.gbc', out.buffer, 'PureBlue 2.7.8'); this.log('✓ Made PureBlue 2.7.8'); made++; break; } } catch {} }
+    }
+    if (!this.pure && this.blue && !this.triedFetch) {
+      this.triedFetch = true;
+      this.log('Downloading the official PureBlue 2.7.8 patch…');
+      const p = await KestrelBlue.fetchBps(await setting('relay', '') || window.KESTREL_RELAY || '');
+      if (p) { try { const out = KestrelBlue.bps(this.blue, p); this.pure = out; await Library.addBytes('PureBlue.gbc', out.buffer, 'PureBlue 2.7.8'); this.log('✓ Made PureBlue 2.7.8'); made++; } catch (e) { this.log('✗ ' + (e.message || e)); } }
+      else this.log('Could not download it (offline?). You can pick it by hand below.');
     }
     $('#setup-need-bps').classList.toggle('hidden', !(this.blue && !this.pure));
     if (!this.pure) return made;

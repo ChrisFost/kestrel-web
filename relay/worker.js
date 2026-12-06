@@ -3,6 +3,12 @@
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // Pass-through for the official PureBlue 2.7.8 patch (PureRGB's own GitHub release), so the web app can
+    // fetch it for the user (GitHub release downloads don't allow cross-site fetches). Only this one file.
+    if (url.pathname === '/pureblue-2.7.8.bps') {
+      const r = await fetch('https://github.com/Vortyne/pureRGB/releases/download/v2.7.8/Pokemon_PureBlue_v2.7.8.bps', { cf: { cacheTtl: 86400, cacheEverything: true } });
+      return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/octet-stream', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=86400' } });
+    }
     const m = url.pathname.match(/^\/room\/([A-Z0-9]{3,8})$/i);
     if (!m) return new Response('Kestrel link relay\n', { headers: { 'access-control-allow-origin': '*' } });
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
