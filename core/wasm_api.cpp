@@ -129,6 +129,15 @@ EMSCRIPTEN_KEEPALIVE int k_rewind_step() {
 // Gen 1 Pokémon assist: panels, guide path, mini-map (JSON for the UI)
 EMSCRIPTEN_KEEPALIVE int k_assist_ok() { return g_assist_on && g_gb ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE const char* k_assist_json() { g_json = g_assist_on ? g_assist.json() : "{\"ok\":false}"; return g_json.c_str(); }
+// PKHeX-style editor: 32 KB save image of the live game, and applying an edited one
+EMSCRIPTEN_KEEPALIVE const char* k_editor_data() { g_json = g_assist_on ? g_assist.editor_data_json() : "{}"; return g_json.c_str(); }
+EMSCRIPTEN_KEEPALIVE uint8_t* k_live_get() { g_out = g_assist_on ? g_assist.live_image(*g_gb) : std::vector<uint8_t>(); return g_out.data(); }
+EMSCRIPTEN_KEEPALIVE const char* k_live_put(int len) {
+    std::vector<uint8_t> d(g_buf.begin(), g_buf.begin() + len);
+    g_json = g_assist_on ? g_assist.live_apply(*g_gb, d) : "Not supported";
+    if (g_json.empty()) g_rewind.clear(); // rewinding past an edit would undo it
+    return g_json.c_str();
+}
 EMSCRIPTEN_KEEPALIVE void k_assist_guide(int on) { if (g_assist_p) g_assist.guide_on = on != 0; }
 EMSCRIPTEN_KEEPALIVE void k_assist_target(int dir) { if (g_assist_on) g_assist.cycle_target(dir); }
 // mini-map pixels as RGBA bytes (size from the JSON map w/h)

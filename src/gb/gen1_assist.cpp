@@ -104,7 +104,7 @@ struct Assist::Impl {
     std::vector<std::array<uint8_t, 4>> ledges; // dir(sprite facing), standing, ledge tile, input
     std::vector<std::array<uint8_t, 3>> pairs;  // tileset, t1, t2
     int type_eff[32][32];
-    struct Mon { int dex = 0, hp = 0, atk = 0, def = 0, spd = 0, spc = 0, t1 = 0, t2 = 0, catchr = 0; } mons[256];
+    struct Mon { int dex = 0, hp = 0, atk = 0, def = 0, spd = 0, spc = 0, t1 = 0, t2 = 0, catchr = 0, growth = 0, l1[4] = {0, 0, 0, 0}; } mons[256];
     struct Move { int power = 0, type = 0, acc = 0, pp = 0, effect = 0; } moves[256];
 
     // static warp graph: node = map*40 + k (k < 32 warp, 36..39 edge N,S,W,E)
@@ -219,6 +219,8 @@ void Assist::Impl::load_static() {
         Mon& m = mons[s]; m.dex = dex;
         m.hp = rl(base, 1); m.atk = rl(base, 2); m.def = rl(base, 3); m.spd = rl(base, 4); m.spc = rl(base, 5);
         m.t1 = rl(base, 6); m.t2 = rl(base, 7); m.catchr = rl(base, 8);
+        for (int k = 0; k < 4; k++) m.l1[k] = rl(base, 15 + k);
+        m.growth = rl(base, 19) % 6;
     }
     for (int i = 1; i < 256; i++) {
         uint32_t a = kRMoves + (uint32_t)(i - 1) * 6;
@@ -1108,6 +1110,74 @@ std::string Assist::json() const {
     o += std::string(",\"overlay_ok\":") + (overlay_ok_ ? "true" : "false") + ",\"overlay\":[";
     for (size_t i = 0; i < overlay_.size(); i++) o += (i ? "," : "") + fmt("[%d,%d]", overlay_[i].first, overlay_[i].second);
     o += "]" + fmt(",\"target\":[%d,%d]", overlay_target_px, overlay_target_py) + "}";
+    return o;
+}
+
+// ---------------- live editor bridge (PKHeX-style editor works on a save image) ----------------
+// The game's own SaveGame copies these WRAM blocks to SRAM; we do the same to build a save image
+// of the game as it is right now, and copy edited blocks back.
+namespace {
+struct Block { uint32_t sram; uint16_t wram; uint16_t len; bool back; };
+const Block kBlocks[] = {
+    {0x2598, 0xD160, 11, true},       // sPlayerName  <- wPlayerName
+    {0x25A3, 0xD2FF, 0x789, true},    // sMainData    <- wMainDataStart..wMainDataEnd
+    {0x2D2C, 0xC100, 0x200, false},   // sSpriteData  <- wSpriteDataStart (image only)
+    {0x2F2C, 0xD16B, 0x194, true},    // sPartyData   <- wPartyDataStart..wPartyDataEnd
+    {0x30C0, 0xDA88, 0x462, true},    // sCurBoxData  <- wBoxDataStart..wBoxDataEnd
+};
+}
+
+std::vector<uint8_t> Assist::live_image(gb::GameBoy& g) const {
+    std::vector<uint8_t> img = g.cart.ram();
+    if (img.size() < 0x8000) img.resize(0x8000, 0xFF);
+    img.resize(0x8000);
+    for (auto& b : kBlocks) for (int i = 0; i < b.len; i++) img[b.sram + i] = g.peek((uint16_t)(b.wram + i));
+    // main-data checksum so editors see a valid save
+    unsigned sum = 0; for (uint32_t i = 0x2598; i < 0x3523; i++) sum += img[i];
+    img[0x3523] = (uint8_t)~sum;
+    return img;
+}
+
+std::string Assist::live_apply(gb::GameBoy& g, const std::vector<uint8_t>& img) {
+    if (!ok_) return "This game is not supported by the editor.";
+    if (img.size() < 0x8000) return "Bad editor data.";
+    if (g.peek(kwIsInBattle)) return "Finish the battle first, then apply.";
+    for (auto& b : kBlocks) if (b.back) for (int i = 0; i < b.len; i++) g.poke((uint16_t)(b.wram + i), img[b.sram + i]);
+    auto& ram = g.cart.ram();
+    // PC boxes 1-12 live in SRAM banks 2 and 3 (with their checksums)
+    for (size_t i = 0x4000; i < 0x8000 && i < ram.size(); i++) if (ram[i] != img[i]) { ram[i] = img[i]; g.cart.ram_dirty = true; }
+    return "";
+}
+
+std::string Assist::editor_data_json() const {
+    const Impl& D = *d_;
+    auto up = [](std::string t) {
+        if (t == "Nidoran F") return std::string("NIDORAN\u2640");
+        if (t == "Nidoran M") return std::string("NIDORAN\u2642");
+        for (auto& c : t) c = (char)toupper((unsigned char)c);
+        return jesc(t);
+    };
+    std::string o = "{\"species\":{";
+    bool first = true;
+    for (int sp = 1; sp < 256; sp++) {
+        const auto& m = D.mons[sp]; if (!m.dex || !kSpecies[sp] || !*kSpecies[sp]) continue;
+        o += (first ? "" : ",") + fmt("\"%d\":{\"name\":\"", sp) + up(kSpecies[sp]) + fmt("\",\"dex\":%d,\"stats\":[%d,%d,%d,%d,%d],\"types\":[%d,%d],\"growth\":%d,\"catch\":%d,\"l1\":[%d,%d,%d,%d]}",
+            m.dex, m.hp, m.atk, m.def, m.spd, m.spc, m.t1, m.t2, m.growth, m.catchr, m.l1[0], m.l1[1], m.l1[2], m.l1[3]);
+        first = false;
+    }
+    o += "},\"moves\":{"; first = true;
+    for (int i = 1; i < 256; i++) {
+        if (!kMoves[i] || !*kMoves[i] || !D.moves[i].pp) continue;
+        const auto& mv = D.moves[i];
+        const char* tn = kTypes[mv.type & 0x1F];
+        o += (first ? "" : ",") + fmt("\"%d\":{\"name\":\"", i) + up(kMoves[i]) + fmt("\",\"power\":%d,\"type\":\"%s\",\"acc\":%d,\"pp\":%d}", mv.power, tn ? jesc(up(tn)).c_str() : "", mv.acc, mv.pp);
+        first = false;
+    }
+    o += "},\"items\":{"; first = true;
+    for (int i = 1; i < 256; i++) { if (!kItems[i] || !*kItems[i]) continue; o += (first ? "" : ",") + fmt("\"%d\":\"", i) + up(kItems[i]) + "\""; first = false; }
+    o += "},\"types\":{"; first = true;
+    for (int i = 0; i < 32; i++) { if (!kTypes[i] || !*kTypes[i]) continue; o += (first ? "" : ",") + fmt("\"%d\":\"", i) + up(kTypes[i]) + "\""; first = false; }
+    o += "},\"game\":\"" + jesc(std::string(variant_ == 1 ? "PureBlue (split)" : "PureBlue")) + "\"}";
     return o;
 }
 

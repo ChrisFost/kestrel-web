@@ -38,6 +38,10 @@ public:
     void party_panel(Panel& p) const;
     void route_panel(Panel& p) const;
     void dex_panel(Panel& p) const;   // living-dex tracker
+    // PKHeX-style editor bridge: a 32 KB save image of the live game, and writing an edited one back.
+    std::vector<uint8_t> live_image(gb::GameBoy& g) const;
+    std::string live_apply(gb::GameBoy& g, const std::vector<uint8_t>& img); // "" = ok, else a message
+    std::string editor_data_json() const;     // species / moves / items read from the ROM
     void guide_panel(Panel& p) const;
 
     // ---------------- guide

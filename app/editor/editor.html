@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel - Pokémon editor</title>
+<style>
+  :root { --bg:#14161d; --panel:#1e2230; --line:#2f3548; --text:#e8eaf2; --dim:#9aa1b8; --acc:#5b8cff; --bad:#ff6b6b; --ok:#4cd17a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); -webkit-text-size-adjust:100%; }
+  @media (max-width:600px) { input, select, button { font-size:16px; } main { padding:10px; } .grid { grid-template-columns:1fr; } }
+  nav { overflow-x:auto; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  select, input, button { font:inherit; color:var(--text); background:#272c3d; border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  input[type=number] { width:80px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:white; font-weight:600; }
+  button.danger { border-color:var(--bad); color:var(--bad); }
+  nav { display:flex; gap:4px; padding:8px 16px 0; }
+  nav button { border-radius:6px 6px 0 0; border-bottom:none; }
+  nav button.on { background:var(--panel); border-color:var(--line); color:white; }
+  main { padding:16px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
+  .mon { background:#272c3d; border:1px solid var(--line); border-radius:8px; padding:10px; cursor:pointer; }
+  .mon:hover { border-color:var(--acc); }
+  .mon b { font-size:15px; }
+  .dim { color:var(--dim); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  label.f { display:flex; flex-direction:column; gap:3px; color:var(--dim); font-size:12px; }
+  label.f input, label.f select { color:var(--text); font-size:14px; }
+  table { border-collapse:collapse; }
+  td, th { padding:4px 8px; text-align:left; }
+  #status { margin-left:auto; }
+  .warn { color:#ffcc66; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(860px, 96vw); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  .dex { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); gap:2px 10px; max-height:60vh; overflow:auto; }
+  .stats td:nth-child(n+2) { text-align:right; }
+  .hidden { display:none !important; } .ok { color:var(--ok); }
+  .stats { display:block; overflow-x:auto; }
+  .stats input[type=number] { width:64px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pokémon editor <span class="dim" id="gamename"></span></h1>
+  <button onclick="loadLive()">Reload from game</button>
+  <button class="primary" onclick="applyLive()">Apply to game</button>
+  <label class="row"><input type="checkbox" id="fullheal"> Full heal on apply</label>
+  <button id="btn-close" class="hidden" onclick="Backend.close && Backend.close()">Close</button>
+  <span id="status" class="dim"></span>
+</header>
+<nav id="tabs"></nav>
+<main id="main"><div class="panel">Loading the game...</div></main>
+
+<dialog id="dlg"><div id="dlgbody"></div></dialog>
+
+<script src="gen1layout.js"></script>
+<script src="gen1save.js"></script>
+<script>
+let D = null, S = null, PATH = null, TAB = 'trainer', BOX = 0;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const GROWTH = [[1,1,0,0,0],[3,4,10,0,30],[3,4,20,0,70],[6,5,-15,100,140],[4,5,0,0,0],[5,4,0,0,0]];
+const BADGES = ['Boulder','Cascade','Thunder','Rainbow','Soul','Marsh','Volcano','Earth'];
+const KEYS = ['hp','atk','def','spd','spc'];
+
+function expFor(g, n) { const [a,b,c,d,e] = GROWTH[g]; return Math.max(0, Math.floor(a*n**3/b) + c*n*n + d*n - e); }
+function calcStats(sp, lv, dv, se) {
+  const base = D.species[sp].stats;
+  const hpdv = ((dv.atk&1)<<3)|((dv.def&1)<<2)|((dv.spd&1)<<1)|(dv.spc&1);
+  const dvs = [hpdv, dv.atk, dv.def, dv.spd, dv.spc];
+  return KEYS.map((k,i) => {
+    const bonus = Math.floor(Math.min(255, Math.ceil(Math.sqrt(se[k]))) / 4);
+    let v = Math.floor(((base[i] + dvs[i]) * 2 + bonus) * lv / 100) + (i === 0 ? lv + 10 : 5);
+    return Math.min(999, v);
+  });
+}
+function speciesOptions(sel) {
+  const arr = Object.entries(D.species).sort((a,b) => (a[1].dex - b[1].dex) || (a[0]-b[0]));
+  return arr.map(([id,s]) => `<option value="${id}" ${+id===+sel?'selected':''}>#${String(s.dex).padStart(3,'0')} ${esc(s.name)}</option>`).join('');
+}
+function moveOptions(sel) {
+  const arr = Object.entries(D.moves).sort((a,b) => a[1].name.localeCompare(b[1].name));
+  return `<option value="0">-</option>` + arr.map(([id,m]) => `<option value="${id}" ${+id===+sel?'selected':''}>${esc(m.name)} (${m.type.replace('_TYPE','')} ${m.power||'-'})</option>`).join('');
+}
+function itemOptions(sel) {
+  const arr = Object.entries(D.items).filter(([id,n]) => n && n !== '?').sort((a,b) => +a[0] - +b[0]);
+  return arr.map(([id,n]) => `<option value="${id}" ${+id===+sel?'selected':''}>${esc(n)}</option>`).join('');
+}
+function status(msg, cls='dim') { const s = $('#status'); s.className = cls; s.textContent = msg; }
+
+// Backends: inside the Kestrel web app (iframe) the parent provides one; on the PC, Kestrel serves /api/*.
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+const Backend = (window.parent !== window && window.parent.KestrelEditorBackend) || {
+  async data() { return (await fetch('api/data?t=' + TOKEN)).json(); },
+  async read() { const r = await fetch('api/live?t=' + TOKEN); if (!r.ok) throw new Error(await r.text()); return new Uint8Array(await r.arrayBuffer()); },
+  async apply(bytes) { const r = await fetch('api/live?t=' + TOKEN, {method:'POST', body: bytes}); return {ok: r.ok, msg: await r.text()}; },
+};
+let SAVE = null;
+async function init() {
+  try { D = await Backend.data(); } catch (e) { return status('Kestrel is not running this game any more. Close this tab.', 'warn'); }
+  if (!D || !D.species) return status('The editor works with Pokémon Red/Blue/PureRGB games only.', 'warn');
+  $('#gamename').textContent = D.game ? '· ' + D.game : '';
+  if (Backend.close) $('#btn-close').classList.remove('hidden');
+  const h = location.hash.replace('#', ''); if (h) TAB = h === 'give' ? 'party' : h;
+  await loadLive();
+  if (h === 'give' && S && S.party.length < 6) addMon('party');
+}
+async function loadLive(quiet) {
+  try { SAVE = new Gen1Save.Save(await Backend.read(), D); } catch (e) { return status(String(e.message || e), 'warn'); }
+  S = SAVE.toObject();
+  if (!quiet) status('Showing the game as it is right now. Edit, then press Apply to game.');
+  render();
+}
+async function applyLive() {
+  if (!S) return;
+  let fresh; try { fresh = new Gen1Save.Save(await Backend.read(), D); } catch (e) { return status(String(e.message || e), 'warn'); }
+  fresh.fromObject(S, $('#fullheal').checked);
+  const r = await Backend.apply(fresh.b);
+  if (!r.ok) return status(r.msg || 'Could not apply', 'warn');
+  await loadLive(true);
+  status('Applied to the game. Save in the game (Start > SAVE) to keep it.', 'ok');
+}
+function tabs() {
+  const t = [['trainer','Trainer'],['party','Party'],['boxes','PC Boxes'],['bag','Bag'],['pc','PC Items'],['dex','Pokédex']];
+  $('#tabs').innerHTML = t.map(([k,n]) => `<button class="${TAB===k?'on':''}" onclick="TAB='${k}';render()">${n}</button>`).join('');
+}
+function render() {
+  tabs();
+  const m = $('#main');
+  if (!S) return;
+  if (TAB === 'trainer') {
+    m.innerHTML = `<div class="panel">
+      <div class="row">
+        <label class="f">Player name<input id="pn" maxlength="7" value="${esc(S.player_name)}" onchange="S.player_name=this.value"></label>
+        <label class="f">Rival name<input maxlength="7" value="${esc(S.rival_name)}" onchange="S.rival_name=this.value"></label>
+        <label class="f">Trainer ID<input type="number" min="0" max="65535" value="${S.player_id}" onchange="S.player_id=+this.value"></label>
+        <label class="f">Money<input type="number" min="0" max="999999" value="${S.money}" onchange="S.money=+this.value"></label>
+        <label class="f">Game Corner coins<input type="number" min="0" max="9999" value="${S.coins}" onchange="S.coins=+this.value"></label>
+      </div>
+      <h3>Badges</h3>
+      <div class="row">${BADGES.map((b,i) => `<label class="row"><input type="checkbox" ${S.badges[i]?'checked':''} onchange="S.badges[${i}]=this.checked"> ${b}</label>`).join('')}
+      <button onclick="S.badges=S.badges.map(()=>true);render()">All</button><button onclick="S.badges=S.badges.map(()=>false);render()">None</button></div>
+      <p class="dim">Names use the game's character set (A-Z, a-z, digits, a few symbols), max 7 letters.</p></div>`;
+  } else if (TAB === 'party') {
+    m.innerHTML = `<div class="panel"><div class="row"><b>Party (${S.party.length}/6)</b>
+      <button onclick="addMon('party')" ${S.party.length>=6?'disabled':''}>+ Add Pokémon</button></div>
+      <div class="grid">${S.party.map((p,i) => monCard(p,'party',i)).join('')}</div></div>`;
+  } else if (TAB === 'boxes') {
+    const box = S.boxes[BOX];
+    m.innerHTML = `<div class="panel"><div class="row">
+      <select onchange="BOX=+this.value;render()">${S.boxes.map((b,i) => `<option value="${i}" ${i===BOX?'selected':''}>Box ${i+1} (${b.length}/20)${i===S.current_box?' - current':''}</option>`).join('')}</select>
+      <button onclick="addMon('box')" ${box.length>=20?'disabled':''}>+ Add Pokémon</button></div>
+      <div class="grid">${box.map((p,i) => monCard(p,'box',i)).join('')}</div></div>`;
+  } else if (TAB === 'bag' || TAB === 'pc') {
+    const key = TAB === 'bag' ? 'bag' : 'pc_items', cap = TAB === 'bag' ? Gen1Save.OFF.bag_capacity : Gen1Save.OFF.pc_capacity;
+    const list = S[key];
+    m.innerHTML = `<div class="panel"><div class="row"><b>${TAB==='bag'?'Bag':'PC items'} (${list.length}/${cap})</b>
+      <button onclick="S['${key}'].push([1,1]);render()" ${list.length>=cap?'disabled':''}>+ Add item</button></div>
+      <table>${list.map(([id,q],i) => `<tr><td><select onchange="S['${key}'][${i}][0]=+this.value">${itemOptions(id)}</select></td>
+      <td><input type="number" min="1" max="99" value="${q}" onchange="S['${key}'][${i}][1]=+this.value"></td>
+      <td><button onclick="S['${key}'][${i}][1]=99;render()">99</button></td>
+      <td><button class="danger" onclick="S['${key}'].splice(${i},1);render()">Remove</button></td></tr>`).join('')}</table></div>`;
+  } else if (TAB === 'dex') {
+    const byDex = {}; Object.values(D.species).forEach(s => { if (s.dex>=1 && s.dex<=151 && !byDex[s.dex]) byDex[s.dex] = s.name; });
+    const seen = new Set(S.dex_seen), own = new Set(S.dex_owned);
+    let h = `<div class="panel"><div class="row"><b>Pokédex</b> <span class="dim">seen ${seen.size} / owned ${own.size}</span>
+      <button onclick="S.dex_seen=[...Array(151).keys()].map(x=>x+1);S.dex_owned=[...S.dex_seen];render()">Complete all</button>
+      <button onclick="S.dex_seen=[];S.dex_owned=[];render()">Clear all</button></div><div class="dex">`;
+    for (let n = 1; n <= 151; n++) h += `<div><label title="seen"><input type="checkbox" ${seen.has(n)?'checked':''} onchange="tog('dex_seen',${n},this.checked)">S</label>
+      <label title="owned"><input type="checkbox" ${own.has(n)?'checked':''} onchange="tog('dex_owned',${n},this.checked)">O</label> ${n} ${esc(byDex[n]||'')}</div>`;
+    m.innerHTML = h + '</div></div>';
+  }
+}
+function tog(k, n, on) { const s = new Set(S[k]); on ? s.add(n) : s.delete(n); if (k==='dex_owned' && on) { const t = new Set(S.dex_seen); t.add(n); S.dex_seen=[...t]; } S[k] = [...s]; }
+function listOf(where) { return where === 'party' ? S.party : S.boxes[BOX]; }
+function monCard(p, where, i) {
+  const sp = D.species[p.species]; const name = sp ? sp.name : '???';
+  const dv = p.dvs, mv = p.moves.filter(x=>x).map(x => D.moves[x] ? D.moves[x].name : '?').join(', ');
+  return `<div class="mon" onclick="editMon('${where}',${i})"><b>${esc(p.nick)}</b> <span class="dim">${esc(name)} Lv${p.level}</span><br>
+    <span class="dim">DVs</span> ${dv.atk}/${dv.def}/${dv.spd}/${dv.spc} <span class="dim">OT</span> ${esc(p.ot)}<br><span class="dim">${esc(mv)}</span></div>`;
+}
+function newMon(sp=0x99) {
+  const s = D.species[sp] || Object.values(D.species)[0];
+  const mv = (s.l1 || [33,0,0,0]).slice(0,4);
+  return {species: sp, nick: s.name, ot: S.player_name, ot_id: S.player_id, level: 5, exp: 0, status: 0, hp: 999,
+    dvs:{atk:15,def:15,spd:15,spc:15}, statexp:{hp:0,atk:0,def:0,spd:0,spc:0}, moves:mv, pp:[99,99,99,99], ppups:[0,0,0,0]};
+}
+function addMon(where) { const l = listOf(where); l.push(newMon(+Object.keys(D.species).find(k => D.species[k].dex === 1))); render(); editMon(where, l.length-1); }
+
+let ED = null;
+function editMon(where, i) {
+  ED = {where, i, m: JSON.parse(JSON.stringify(listOf(where)[i]))};
+  drawEditor(); $('#dlg').showModal();
+}
+function drawEditor() {
+  const m = ED.m, sp = D.species[m.species];
+  const st = sp ? calcStats(m.species, m.level, m.dvs, m.statexp) : [0,0,0,0,0];
+  const hpdv = ((m.dvs.atk&1)<<3)|((m.dvs.def&1)<<2)|((m.dvs.spd&1)<<1)|(m.dvs.spc&1);
+  const dvIn = k => `<input type="number" min="0" max="15" value="${m.dvs[k]}" onchange="ED.m.dvs.${k}=Math.max(0,Math.min(15,+this.value));drawEditor()">`;
+  const seIn = k => `<input type="number" min="0" max="65535" value="${m.statexp[k]}" onchange="ED.m.statexp.${k}=Math.max(0,Math.min(65535,+this.value));drawEditor()">`;
+  const others = ED.where === 'party' ? S.boxes.map((b,j) => `<option value="${j}">Box ${j+1} (${b.length}/20)</option>`).join('') : '';
+  $('#dlgbody').innerHTML = `
+    <div class="row"><h2 style="margin:0">${esc(m.nick)}</h2><span class="dim">${sp?esc(sp.name):''}</span></div>
+    <div class="row">
+      <label class="f">Species<select onchange="setSpecies(+this.value)">${speciesOptions(m.species)}</select></label>
+      <label class="f">Nickname<input maxlength="10" value="${esc(m.nick)}" onchange="ED.m.nick=this.value"></label>
+      <label class="f">Level<input type="number" min="1" max="100" value="${m.level}" onchange="ED.m.level=Math.max(1,Math.min(100,+this.value));ED.m.exp=0;ED.m.hp=999;drawEditor()"></label>
+      <label class="f">OT name<input maxlength="7" value="${esc(m.ot)}" onchange="ED.m.ot=this.value"></label>
+      <label class="f">OT ID<input type="number" min="0" max="65535" value="${m.ot_id}" onchange="ED.m.ot_id=+this.value"></label>
+      <label class="f">Status<select onchange="ED.m.status=+this.value">${[[0,'OK'],[2,'Asleep'],[8,'Poisoned'],[16,'Burned'],[32,'Frozen'],[64,'Paralyzed']].map(([v,n]) => `<option value="${v}" ${(v===0?m.status===0:(v===2?(m.status&7):(m.status&v)))?'selected':''}>${n}</option>`).join('')}</select></label>
+      <label class="f">HP<input type="number" min="0" max="999" value="${Math.min(m.hp, st[0])}" onchange="ED.m.hp=Math.max(0,+this.value)"></label>
+    </div>
+    <table class="stats"><tr><th></th><th>HP</th><th>Atk</th><th>Def</th><th>Spd</th><th>Spc</th><th></th></tr>
+      <tr><td>DVs</td><td class="dim">${hpdv}</td><td>${dvIn('atk')}</td><td>${dvIn('def')}</td><td>${dvIn('spd')}</td><td>${dvIn('spc')}</td>
+        <td><button onclick="setDV(0)">All 0</button> <button onclick="setDV(15)">All 15</button></td></tr>
+      <tr><td>Stat exp</td><td>${seIn('hp')}</td><td>${seIn('atk')}</td><td>${seIn('def')}</td><td>${seIn('spd')}</td><td>${seIn('spc')}</td>
+        <td><button onclick="setSE(0)">All 0</button> <button onclick="setSE(65535)">Max</button></td></tr>
+      <tr><td>Stats</td>${st.map(v => `<td><b>${v}</b></td>`).join('')}<td class="dim">computed on write</td></tr>
+    </table>
+    <p class="dim">HP DV comes from the other four (as in the real game).</p>
+    <h3>Moves</h3>
+    ${[0,1,2,3].map(j => `<div class="row"><select onchange="ED.m.moves[${j}]=+this.value;ED.m.pp[${j}]=99">${moveOptions(m.moves[j])}</select>
+      PP Ups <input type="number" min="0" max="3" value="${m.ppups[j]}" onchange="ED.m.ppups[${j}]=Math.max(0,Math.min(3,+this.value));ED.m.pp[${j}]=99"></div>`).join('')}
+    <div class="row" style="margin-top:14px">
+      <button class="primary" onclick="saveMon()">Done</button>
+      <button onclick="$('#dlg').close()">Cancel</button>
+      <button class="danger" onclick="delMon()">Release</button>
+      <button onclick="dupMon()">Duplicate</button>
+      ${ED.where==='party' ? `<select id="mvbox">${others}</select><button onclick="moveToBox()">Move to box</button>` :
+        `<button onclick="moveToParty()" ${S.party.length>=6?'disabled':''}>Move to party</button>`}
+    </div>
+    <p class="dim">Press Done, then Apply to game. Save in the game to keep it.</p>`;
+}
+function setSpecies(v) { ED.m.hp = 999; const old = D.species[ED.m.species]; if (!ED.m.nick || (old && ED.m.nick === old.name)) ED.m.nick = D.species[v].name; ED.m.species = v; ED.m.exp = 0; drawEditor(); }
+function setDV(v) { KEYS.slice(1).forEach(k => ED.m.dvs[k] = v); drawEditor(); }
+function setSE(v) { KEYS.forEach(k => ED.m.statexp[k] = v); drawEditor(); }
+function saveMon() { listOf(ED.where)[ED.i] = ED.m; $('#dlg').close(); render(); }
+function delMon() { if (ED.where==='party' && S.party.length<=1) return alert('The party needs at least one Pokémon.'); listOf(ED.where).splice(ED.i,1); $('#dlg').close(); render(); }
+function dupMon() { const l = listOf(ED.where); if (l.length >= (ED.where==='party'?6:20)) return alert('No room.'); l.push(JSON.parse(JSON.stringify(ED.m))); $('#dlg').close(); render(); }
+function moveToBox() { const b = +$('#mvbox').value; if (S.party.length<=1) return alert('The party needs at least one Pokémon.'); if (S.boxes[b].length>=20) return alert('That box is full.'); S.boxes[b].push(ED.m); S.party.splice(ED.i,1); $('#dlg').close(); render(); }
+function moveToParty() { if (S.party.length>=6) return; S.party.push(ED.m); S.boxes[BOX].splice(ED.i,1); $('#dlg').close(); render(); }
+init();
+</script>
+</body>
+</html>

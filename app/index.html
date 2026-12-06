@@ -86,6 +86,7 @@
     <button data-act="state-load">Load state</button>
   </div>
   <div class="row slots">Slot: <select id="state-slot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+  <button data-act="editor">Pokémon editor (PKHeX-style)…</button>
   <button data-act="panels">Info panels (battle, party, guide map, area, living dex)…</button>
   <button data-act="guide">Guide path: on</button>
   <button data-act="profiles">Profile…</button>
@@ -125,7 +126,7 @@
 <div id="cheat-sheet" class="sheet hidden">
   <h2>Cheats</h2>
   <p class="small">Import a cheat list (.cht) for this game, then tick the ones you want. Game Boy / Game Boy Color only for now.</p>
-  <input id="cheat-search" placeholder="Search cheats">
+  <input id="cheat-search" placeholder="Search cheats and tools (e.g. edit pokemon, spawn, bag, money)">
   <div id="cheat-list" class="cheat-list"></div>
   <div class="row">
     <label class="btn-like">Import list…<input id="file-cht" type="file" hidden></label>
@@ -139,6 +140,10 @@
   </div>
   <div id="panels-body" class="panels-body"></div>
   <button data-act="close">Back to game</button>
+</div>
+
+<div id="editor-sheet" class="sheet full hidden">
+  <iframe id="editor-frame" title="Pokémon editor"></iframe>
 </div>
 
 <div id="profile-sheet" class="sheet hidden">

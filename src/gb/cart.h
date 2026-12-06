@@ -28,6 +28,7 @@ public:
     uint8_t cgb_flag() const { return rom_.size() > 0x143 ? rom_[0x143] : 0; }
     Mbc mbc() const { return mbc_; }
     const std::vector<uint8_t>& rom() const { return rom_; }
+    std::vector<uint8_t>& ram() { return ram_; } // raw cartridge RAM (editors)
     bool rumble_on() const { return rumble_ && rumble_state_; }
 
     // Save-state support

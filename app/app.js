@@ -357,9 +357,21 @@ const Cheats = {
   },
   render(filter = '') {
     const box = $('#cheat-list'); box.innerHTML = '';
-    if (!this.list) { box.innerHTML = '<p class="small">No cheat list for this game yet.</p>'; return; }
+    if (Assist.ok) {
+      const words = filter.toLowerCase().split(/\s+/).filter(Boolean).map((w) => w.replace(/s$/, ''));
+      for (const t of TOOLS) {
+        const hay = (t.name + ' ' + t.keys).toLowerCase();
+        if (words.length && !words.every((w) => hay.includes(w))) continue;
+        if (!words.length && t !== TOOLS[0]) continue;
+        const b = document.createElement('button'); b.className = 'tool-row';
+        b.innerHTML = '<span>🛠</span><span></span><span class="cat">Tool</span>'; b.children[1].textContent = t.name;
+        b.onclick = () => { closeSheets(); Editor.open(t.tab); };
+        box.appendChild(b);
+      }
+    }
+    if (!this.list) { box.insertAdjacentHTML('beforeend', '<p class="small">No cheat list for this game yet.</p>'); return; }
     for (const c of this.list.cheats) {
-      if (filter && !(c.name + ' ' + c.cat).toLowerCase().includes(filter.toLowerCase())) continue;
+      if (filter) { const hay = (c.name + ' ' + c.cat).toLowerCase(); if (!filter.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w.replace(/s$/, '')))) continue; }
       const l = document.createElement('label');
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = this.enabled.includes(c.name);
       cb.onchange = async () => {
@@ -506,7 +518,7 @@ const Player = {
 window.addEventListener('resize', () => Player.game && Player.layout());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (Player.game) Player.pause(); }
-  else if (Player.game && $('#menu-sheet').classList.contains('hidden') && $('#link-sheet').classList.contains('hidden') && $('#cheat-sheet').classList.contains('hidden')) Player.resume();
+  else if (Player.game && document.querySelectorAll('.sheet:not(.hidden)').length === 0) Player.resume();
 });
 window.addEventListener('pagehide', () => Player.flushSave());
 
@@ -634,6 +646,33 @@ $('#panels-sheet').addEventListener('click', (e) => {
     Assist.tick(true);
   }
 });
+
+// ------------------------------------------------------------------ PKHeX-style editor (iframe) + its backend
+window.KestrelEditorBackend = {
+  async data() { return JSON.parse(Core.m.UTF8ToString(Core.m._k_editor_data())); },
+  async read() { const p = Core.m._k_live_get(); return Core.out(p); },
+  async apply(bytes) { const msg = Core.m.UTF8ToString(Core.m._k_live_put(Core.bytesIn(bytes))); if (!msg) Player.flushSave(true); return { ok: !msg, msg }; },
+  close() { closeSheets(); Player.resume(); },
+};
+const Editor = {
+  open(tab) {
+    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/PureRGB'); return; }
+    Player.pause();
+    $('#editor-frame').src = 'editor/editor.html?v=' + Date.now() + (tab ? '#' + tab : '');
+    openSheet('#editor-sheet');
+  },
+};
+// tools listed in the cheat search
+const TOOLS = [
+  { name: 'Pokémon editor (PKHeX-style)', keys: 'edit editor pkhex change modify pokemon pokémon mon party box stats dvs moves level nickname species', tab: 'party' },
+  { name: 'Give / spawn a Pokémon', keys: 'give spawn add new get create catch pokemon pokémon mon', tab: 'give' },
+  { name: 'Edit party Pokémon', keys: 'edit change party pokemon pokémon level moves dvs species nickname heal', tab: 'party' },
+  { name: 'Edit PC boxes', keys: 'edit pc box boxes storage pokemon pokémon', tab: 'boxes' },
+  { name: 'Edit item bag', keys: 'edit bag item items add give inventory balls potions', tab: 'bag' },
+  { name: 'Edit PC items', keys: 'pc items storage edit', tab: 'pc' },
+  { name: 'Trainer: money, coins, badges, names', keys: 'money cash coins badges trainer name rival id edit', tab: 'trainer' },
+  { name: 'Pokédex: seen / owned', keys: 'pokedex pokédex dex seen owned caught complete', tab: 'dex' },
+];
 
 // ------------------------------------------------------------------ profiles sheet
 const ProfileUI = {
@@ -765,6 +804,7 @@ $('#menu-sheet').addEventListener('click', async (e) => {
   else if (act === 'cheats') { Cheats.render(); openSheet('#cheat-sheet'); }
   else if (act === 'guide') { await Assist.toggleGuide(); e.target.textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); }
   else if (act === 'panels') Assist.open();
+  else if (act === 'editor') Editor.open('party');
   else if (act === 'profiles') ProfileUI.open();
   else if (act === 'sound') { Audio.enabled = !Audio.enabled; Audio.clear(); e.target.textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); }
   else if (act === 'export-save') exportSave(Player.game);
