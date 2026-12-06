@@ -70,6 +70,10 @@ public:
                 char ch = s.ch; int tries = s.n;
                 q_.pop_front();
                 if (!active(g)) { q_.clear(); return 0; }
+                // name already full and more letters were typed: stop right here (no case switching,
+                // no cursor moves) and don't press ED/Start either, so the player confirms the
+                // shortened name themselves. A name that fits still gets finished as asked.
+                if (name_full(g)) { q_.clear(); return 0; }
                 int r, c;
                 if (find(g, ch, r, c)) {
                     // put the cursor one step left of the letter, then press Right so the game
@@ -111,6 +115,13 @@ private:
     struct Step { enum Kind { Poke, Hold, Letter, NavRow, Wait, WaitCase } kind; uint16_t addr; uint8_t val; char ch; int n; }; // n = frames (Hold) or tries (Letter)
     std::deque<Step> q_;
 
+    // wNamingScreenNameLength / wNamingScreenType (same addresses in Red/Blue and PureRGB).
+    static constexpr uint16_t kNameLength = 0xCEE9, kNameType = 0xD07D;
+    static bool name_full(GameBoy& g) {
+        uint8_t t = g.peek(kNameType), len = g.peek(kNameLength);
+        int max = t == 4 ? 5 : t >= 2 ? 10 : 7;   // box (PureRGB) / Pokémon or ball / player or rival
+        return len >= max;
+    }
     void press(uint8_t b) { q_.push_back({Step::Hold, 0, b, 0, kHold}); q_.push_back({Step::Hold, 0, 0, 0, kGap}); }
 
     // The row variable is borrowed by the party-icon animation most of the time, so the
