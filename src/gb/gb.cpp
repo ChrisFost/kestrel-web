@@ -17,6 +17,42 @@ bool GameBoy::load(std::vector<uint8_t> rom, Model model, std::string* err) {
     else cgb_ = model == Model::Cgb;
     compat_ = cgb_ && !cgb_rom;
     reset();
+    find_block_routine();
+    return true;
+}
+
+// Pokémon Red/Blue (and hacks) move every big link block (random numbers, both teams, patch lists)
+// through one routine: hl = data to send, de = where to put the partner's, bc = length. Over the
+// internet a byte-by-byte exchange costs one round trip per byte (minutes for a battle start), so
+// when both Kestrels support it the whole block goes over in one message instead.
+void GameBoy::find_block_routine() {
+    static const int sig[] = {0x3E,0x01,0xE0,-1,0x7E,0xE0,-1,0xCD,-1,-1,0xC5,0x47,0x23,0x3E,0x30,0x3D,0x20,0xFD,0xF0,-1,0xA7,0x78,0xC1,0x28,0x0A,0x2B,0xFE,0xFD,0x20,0xE6,0xAF,0xE0,-1,0x18,0xE1,0x12,0x13,0x0B,0x78,0xB1,0x20,0xDA,0xC9};
+    const int n = (int)(sizeof sig / sizeof sig[0]);
+    blk_addr_ = 0;
+    const auto& rom = cart.rom();
+    for (int a = 0x100; a + n < 0x4000 && a + n < (int)rom.size(); a++) {
+        int i = 0; while (i < n && (sig[i] < 0 || rom[a + i] == sig[i])) i++;
+        if (i == n) { blk_addr_ = (uint16_t)a; break; }
+    }
+}
+
+bool GameBoy::link_block_step() {
+    const uint16_t hl = (uint16_t)(r_.h << 8 | r_.l), de = (uint16_t)(r_.d << 8 | r_.e), bc = (uint16_t)(r_.b << 8 | r_.c);
+    if (!blk_sent_) {
+        blk_sent_ = true; blk_wait_frames_ = 0; blk_hl0_ = bus_read(hl);
+        link_->send('B', bc & 0xFF); link_->send('B', bc >> 8);
+        for (uint32_t i = 0; i < bc; i++) link_->send('b', bus_read((uint16_t)(hl + i)));
+    }
+    if (blk_ready_.empty()) return false;
+    std::vector<uint8_t> in = std::move(blk_ready_.front()); blk_ready_.pop_front();
+    uint8_t last = 0;
+    for (uint32_t i = 0; i < bc; i++) { last = i < in.size() ? in[i] : 0xFF; bus_write((uint16_t)(de + i), last); }
+    // registers as the routine leaves them, then return to the caller
+    uint16_t nhl = (uint16_t)(hl + bc), nde = (uint16_t)(de + bc);
+    r_.h = nhl >> 8; r_.l = nhl & 0xFF; r_.d = nde >> 8; r_.e = nde & 0xFF; r_.b = r_.c = 0; r_.a = 0; r_.f = 0x80;
+    r_.pc = (uint16_t)(bus_read(r_.sp) | bus_read((uint16_t)(r_.sp + 1)) << 8); r_.sp += 2;
+    (void)last;
+    blk_sent_ = false;
     return true;
 }
 
@@ -84,9 +120,21 @@ void GameBoy::run_frame() {
         }
     }
     link_stall_frames_ = 0;
+    if (link_ && link_->connected() && !blk_k_sent_) { blk_k_sent_ = true; link_->send('K', 1); }
+    if (blk_sent_) { // waiting at the block routine for the partner's block
+        link_->poll(*this);
+        // The partner may still be finishing its sync byte by byte: it gets this block's first byte
+        // (the preamble), as on real hardware. The master keeps clocking for it.
+        if (blk_ready_.empty() && link_role_master_ && blk_wait_frames_ % 4 == 0) link_->send('C', blk_hl0_);
+        if (blk_ready_.empty() && ++blk_wait_frames_ < 900) return;
+    }
     frame_done_ = false;
     uint64_t limit = total_cycles + (uint64_t)17556 * (double_speed_ ? 2 : 1) + 200;
     while (!frame_done_ && total_cycles < limit) {
+        if (r_.pc == blk_addr_ && blk_addr_ && blk_peer_ok_ && link_ && link_->connected() && !halted_) {
+            if (!link_block_step()) { if (blk_wait_frames_ < 900) return; blk_sent_ = false; } // no block after 15 s: fall back to byte by byte
+            else continue;
+        }
         step();
         if (link_ && total_cycles - link_last_poll_ >= 32) {
             link_last_poll_ = total_cycles; link_->poll(*this);
@@ -184,6 +232,16 @@ void GameBoy::link_receive(uint8_t type, uint8_t b) {
         return;
     }
     if (type == 'L') { link_peer_ready_until_ = total_cycles + kPeerReadyWindow; return; }
+    if (type == 'K') { blk_peer_ok_ = true; return; }
+    if (type == 'c') return;
+    if (type == 'C') { // partner waits at its block and clocks its preamble for us
+        if (blk_sent_ || link_wait_reply_) return;
+        if ((sc_ & 0x81) == 0x80) { link_->send('c', sb_); serial_complete(b); }
+        return;
+    }
+    if (type == 'M' && blk_sent_) { link_->send('R', blk_hl0_); return; } // we wait at our block: answer with its preamble
+    if (type == 'B') { if (blk_hdr_ == 0) { blk_in_len_ = b; blk_hdr_ = 1; } else { blk_in_len_ |= b << 8; blk_hdr_ = 0; blk_in_.clear(); if (!blk_in_len_) blk_ready_.push_back({}); } return; }
+    if (type == 'b') { if (blk_in_len_ > 0) { blk_in_.push_back(b); if ((int)blk_in_.size() == blk_in_len_) { blk_ready_.push_back(std::move(blk_in_)); blk_in_.clear(); blk_in_len_ = -1; } } return; }
     if (type != 'M') return;
     if (link_wait_reply_) {
         if (link_ && link_->is_host()) return;     // both drove the clock at once: the host keeps the role
@@ -199,6 +257,7 @@ void GameBoy::link_receive(uint8_t type, uint8_t b) {
 
 void GameBoy::link_disconnected() {
     link_pending_ = -1; link_master_due_ = 0;
+    blk_k_sent_ = blk_peer_ok_ = blk_sent_ = false; blk_ready_.clear(); blk_in_.clear(); blk_in_len_ = -1; blk_hdr_ = 0;
     if (link_wait_reply_) { link_wait_reply_ = false; serial_complete(0xFF); }
 }
 
@@ -393,6 +452,7 @@ void GameBoy::io_write(uint16_t a, uint8_t v) {
         if (link_ && link_->connected()) {
             serial_cycles_ = 0;
             const bool host = link_->is_host(), internal = (v & 0x81) == 0x81;
+            if (v & 0x80) link_role_master_ = internal;
             const bool handshake = internal && total_cycles - link_last_ext_arm_ < 4000;
             if (handshake && total_cycles - link_last_ready_note_ > 17556ull * 8) { link_last_ready_note_ = total_cycles; link_->send('L', 0); }
             if ((v & 0x81) == 0x80) {
