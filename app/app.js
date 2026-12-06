@@ -804,11 +804,10 @@ $('#kb-go').addEventListener('click', async () => {
   const kind = (document.querySelector('input[name=kb-kind]:checked') || {}).value || 'split';
   $('#kb-st').textContent = 'Working…';
   try {
-    if (KB.what === 'blue' && !KB.bps) { $('#kb-st').textContent = 'Downloading the official PureBlue 2.7.8 patch…'; KB.bps = await KestrelBlue.fetchBps(await setting('relay', '') || window.KESTREL_RELAY || ''); }
     const r = await KestrelBlue.build(KB.rom, kind, KB.bps);
     await Library.addBytes(r.file, r.rom.buffer.slice(r.rom.byteOffset, r.rom.byteOffset + r.rom.byteLength), r.name);
     $('#kb-st').textContent = '✓ ' + r.name + ' added to your games.';
-  } catch (err) { $('#kb-st').textContent = '✗ ' + (err.message === 'need-bps' ? 'Could not download the PureBlue patch (offline?). Pick it by hand above.' : (err.message || err)); }
+  } catch (err) { $('#kb-st').textContent = '✗ ' + (err.message === 'need-bps' ? 'First get the PureBlue 2.7.8 patch (button above), then pick it.' : (err.message || err)); }
 });
 $('#kblue-sheet').addEventListener('click', (e) => { if (e.target.dataset && e.target.dataset.act === 'close') closeSheets(); });
 
@@ -837,19 +836,26 @@ const Setup = {
     added += await this.build();
     this.log(added ? `Done. ${added} game${added > 1 ? 's' : ''} in your library.` : 'No games found in those files. Try another folder.');
   },
+  // Blue/PureBlue found earlier stay in the library, so this still works after Safari reloads the page
+  // (iOS often does that while you're away downloading the patch).
+  showNeed() {
+    const need = !!(this.blue && !this.pure), el = $('#setup-need-bps');
+    el.classList.toggle('hidden', !need);
+    if (need) setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150);
+  },
+  async fromLibrary() {
+    const get = async (id) => { try { const b = await DB.get('roms', id); return b ? new Uint8Array(b) : null; } catch { return null; } };
+    if (!this.pure) this.pure = await get('2bda54862e47baa913ec270e7e73ac6e4143c0e8');
+    if (!this.blue) this.blue = await get('d7037c83e1ae5b39bde3c30787637ba1d4c48ce2');
+  },
   async build() {
     let made = 0;
+    await this.fromLibrary();
     if (!this.pure && this.blue) {
       for (const p of this.bps) { try { const out = KestrelBlue.bps(this.blue, p); if (await KestrelBlue.identify(out) === 'pure') { this.pure = out; await Library.addBytes('PureBlue.gbc', out.buffer, 'PureBlue 2.7.8'); this.log('✓ Made PureBlue 2.7.8'); made++; break; } } catch {} }
     }
-    if (!this.pure && this.blue && !this.triedFetch) {
-      this.triedFetch = true;
-      this.log('Downloading the official PureBlue 2.7.8 patch…');
-      const p = await KestrelBlue.fetchBps(await setting('relay', '') || window.KESTREL_RELAY || '');
-      if (p) { try { const out = KestrelBlue.bps(this.blue, p); this.pure = out; await Library.addBytes('PureBlue.gbc', out.buffer, 'PureBlue 2.7.8'); this.log('✓ Made PureBlue 2.7.8'); made++; } catch (e) { this.log('✗ ' + (e.message || e)); } }
-      else this.log('Could not download it (offline?). You can pick it by hand below.');
-    }
-    $('#setup-need-bps').classList.toggle('hidden', !(this.blue && !this.pure));
+    if (!this.pure && this.blue && !this.askedBps) { this.askedBps = true; this.log('Found Pokémon Blue. One more step: get the PureBlue patch below.'); }
+    this.showNeed();
     if (!this.pure) return made;
     for (const kind of ['split', 'classic']) {
       try { const r = await KestrelBlue.build(this.pure, kind); await Library.addBytes(r.file, r.rom.buffer.slice(r.rom.byteOffset, r.rom.byteOffset + r.rom.byteLength), r.name); this.log('✓ Made ' + r.name); made++; }
@@ -857,8 +863,11 @@ const Setup = {
     }
     return made;
   },
-  open() {
+  async open() {
+    await this.fromLibrary();
+    this.showNeed();
     $('#setup-rel').href = KestrelBlue.RELEASE;
+    $('#setup-dl').href = KestrelBlue.BPS_URL;
     $('#setup-folder-btn').classList.toggle('hidden', !('webkitdirectory' in document.createElement('input')));
     openSheet('#setup-sheet');
   },
@@ -866,7 +875,7 @@ const Setup = {
 $('#setup-files').addEventListener('change', async (e) => { const fs = e.target.files; await Setup.run(fs); e.target.value = ''; });
 $('#setup-folder').addEventListener('change', async (e) => { const fs = e.target.files; await Setup.run(fs); e.target.value = ''; });
 $('#setup-bps').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; Setup.bps.push(new Uint8Array(await f.arrayBuffer())); const had = !!Setup.pure; await Setup.build(); if (!had && !Setup.pure) Setup.log('✗ That patch is not PureBlue 2.7.8 for this game.'); });
-$('#setup-sheet').addEventListener('click', (e) => { const a = e.target.dataset && e.target.dataset.act; if (a === 'close') closeSheets(); else if (a === 'more') { $('#kb-rel').href = KestrelBlue.RELEASE; $('#kb-st').textContent = ''; KB.refresh(); openSheet('#kblue-sheet'); } });
+$('#setup-sheet').addEventListener('click', (e) => { const a = e.target.dataset && e.target.dataset.act; if (a === 'close') closeSheets(); else if (a === 'more') { $('#kb-rel').href = KestrelBlue.RELEASE; $('#kb-dl').href = KestrelBlue.BPS_URL; $('#kb-st').textContent = ''; KB.refresh(); openSheet('#kblue-sheet'); } });
 
 $('#file-rom').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';

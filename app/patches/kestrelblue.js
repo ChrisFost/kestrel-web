@@ -13,15 +13,6 @@ const KestrelBlue = (() => {
   const RELEASE = 'https://github.com/Vortyne/pureRGB/releases/tag/v2.7.8';
   const BPS_SHA1 = 'd8771a8409b130611f8e74098827c13b8e12ce0f';   // official Pokemon_PureBlue_v2.7.8.bps
   const BPS_URL = 'https://github.com/Vortyne/pureRGB/releases/download/v2.7.8/Pokemon_PureBlue_v2.7.8.bps';
-  // Download the official patch on this device: straight from GitHub if allowed, else through the link relay's pass-through.
-  async function fetchBps(relayBase) {
-    const urls = [BPS_URL];
-    if (relayBase) urls.push(relayBase.replace(/^ws/, 'http').replace(/\/+$/, '') + '/pureblue-2.7.8.bps');
-    for (const u of urls) {
-      try { const r = await fetch(u); if (!r.ok) continue; const b = new Uint8Array(await r.arrayBuffer()); if (await sha1(b) === BPS_SHA1) return b; } catch {}
-    }
-    return null;
-  }
 
   let T = null;
   function crc32(u8) {
@@ -92,6 +83,6 @@ const KestrelBlue = (() => {
     if (await sha1(rom) !== o.sha1) throw new Error('The finished game did not match its check. Nothing was added.');
     return { rom, name: o.name, file: o.name.replace(/ /g, '') + '.gbc' };
   }
-  return { identify, build, bps, ips, crc32, sha1, fetchBps, RELEASE, OUT };
+  return { identify, build, bps, ips, crc32, sha1, RELEASE, BPS_URL, OUT };
 })();
 if (typeof module !== 'undefined') module.exports = KestrelBlue;

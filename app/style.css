@@ -159,3 +159,6 @@ body.assist .pad { justify-content: space-around; }
 .top-actions { display: flex; gap: 8px; align-items: center; }
 .top-actions .icon-btn { height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .icon-btn.share-btn { padding: 0 16px; font-size: 16px; font-weight: 600; }
+
+a.btn-like { text-decoration: none; color: inherit; text-align: center; }
+.kb-step a.btn-like.big, .kb-step label.btn-like.big { display: block; margin: 10px 0 6px; }

@@ -169,9 +169,13 @@
   <label class="btn-like big">Choose files…<input id="setup-files" type="file" multiple hidden></label>
   <label id="setup-folder-btn" class="btn-like big hidden">Choose a whole folder…<input id="setup-folder" type="file" webkitdirectory multiple hidden></label>
   <div id="setup-log" class="setup-log"></div>
-  <div id="setup-need-bps" class="kb-step hidden">Kestrel couldn't download the PureBlue patch automatically. To turn Pokémon Blue into Kestrel Blue, download <b>Pokemon_PureBlue_v2.7.8.bps</b> from the
-    <a id="setup-rel" target="_blank" rel="noopener">official PureRGB 2.7.8 release</a>, then pick it here:
-    <label class="btn-like">Choose PureBlue patch…<input id="setup-bps" type="file" hidden></label></div>
+  <div id="setup-need-bps" class="kb-step hidden"><b>One more step.</b> Kestrel Blue is built on top of PureBlue, a fan patch made by Vortyne.
+    Kestrel can't hand that file out, so you get it from the official PureRGB page (free, about 0.5 MB):
+    <a id="setup-dl" class="btn-like big" target="_blank" rel="noopener">1. Download the PureBlue 2.7.8 patch</a>
+    <span class="small">If Safari asks, tap <b>Download</b>. It saves to <b>Files › Downloads</b> as <b>Pokemon_PureBlue_v2.7.8.bps</b>.
+      (Or open the <a id="setup-rel" target="_blank" rel="noopener">official release page</a> and tap that file.)</span>
+    <label class="btn-like big">2. Pick the downloaded patch…<input id="setup-bps" type="file" hidden></label>
+    <span class="small">Then Kestrel builds Kestrel Blue for you, right here on your phone.</span></div>
   <button data-act="more">More options (pick a version)…</button>
   <button data-act="close">Close</button>
 </div>
@@ -183,8 +187,9 @@
   <div class="kb-step"><b>1.</b> Pick your own <b>Pokémon Blue</b> (.gb, USA/Europe) or the official <b>PureBlue 2.7.8</b> (.gbc).
     <label class="btn-like">Choose game file…<input id="kb-rom" type="file" hidden></label>
     <div id="kb-rom-st" class="small"></div></div>
-  <div id="kb-bps-step" class="kb-step hidden"><b>2.</b> Pokémon Blue needs the official PureBlue patch first. Kestrel downloads it for you; if that fails (offline),
-    download <b>Pokemon_PureBlue_v2.7.8.bps</b> from the <a id="kb-rel" target="_blank" rel="noopener">PureRGB 2.7.8 release</a>, then pick it here.
+  <div id="kb-bps-step" class="kb-step hidden"><b>2.</b> Pokémon Blue needs the official PureBlue patch first.
+    <a id="kb-dl" class="btn-like" target="_blank" rel="noopener">Download the PureBlue 2.7.8 patch</a>
+    (saves to Files › Downloads; or use the <a id="kb-rel" target="_blank" rel="noopener">official release page</a>), then pick it here.
     <label class="btn-like">Choose PureBlue patch…<input id="kb-bps" type="file" hidden></label>
     <div id="kb-bps-st" class="small"></div></div>
   <div class="kb-step"><b>Which version?</b>
