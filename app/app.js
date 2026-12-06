@@ -903,6 +903,7 @@ $('#state-slot').addEventListener('change', (e) => { Player.slot = +e.target.val
 $('#menu-sheet').addEventListener('click', async (e) => {
   const act = e.target.dataset && e.target.dataset.act; if (!act) return;
   if (act === 'resume') { closeSheets(); Player.resume(); }
+  else if (act === 'share') { await shareSite(); }
   else if (act === 'state-save') { await Player.saveState(); closeSheets(); Player.resume(); }
   else if (act === 'state-load') { await Player.loadState(); closeSheets(); Player.resume(); }
   else if (act === 'link') { openSheet('#link-sheet'); if (!Link.ws) Link.status((await Link.relayUrl()) ? 'Not connected' : 'Set the link relay address in Settings first.'); }
@@ -934,6 +935,14 @@ $('#file-cht').addEventListener('change', async (e) => {
   await Cheats.forGame(Player.game); Cheats.render();
 });
 
+// ------------------------------------------------------------------ share the website link (link only, never games or saves)
+async function shareSite() {
+  const url = 'https://chrisfost.github.io/kestrel-web/';
+  const data = { title: 'Kestrel', text: 'Kestrel: play Game Boy games and make Kestrel Blue from your own Pokémon Blue.', url };
+  try { if (navigator.share) { await navigator.share(data); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); toast('Link copied: ' + url); } catch { prompt('Copy this link:', url); }
+}
+$('#btn-share').addEventListener('click', shareSite);
 $('#btn-settings').addEventListener('click', async () => {
   $('#set-relay').value = await setting('relay', '');
   $('#set-haptic').checked = await setting('click', false);

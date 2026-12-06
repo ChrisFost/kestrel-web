@@ -156,3 +156,6 @@ body.assist .pad { justify-content: space-around; }
 .setup-log { font-size: 14px; line-height: 1.6; max-height: 30vh; overflow-y: auto; margin: 8px 0; }
 .tip { background: #22262c; border-radius: 8px; padding: 8px 10px; }
 .card .about { font-size: 13px; color: var(--text); opacity: .85; margin-top: 4px; line-height: 1.35; }
+.top-actions { display: flex; gap: 8px; align-items: center; }
+.top-actions .icon-btn { height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.icon-btn.share-btn { padding: 0 16px; font-size: 16px; font-weight: 600; }
