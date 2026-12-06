@@ -81,10 +81,29 @@ const KBattle = (() => {
     'SWIFT': { sure: 1 }, 'METRONOME': { metronome: 1 }, 'MIRROR MOVE': { mirror: 1 }, 'MIMIC': { mimic: 1 }, 'TRANSFORM': { transform: 1 },
     'CONVERSION': { conversion: 1 }, 'DISABLE': { disable: 1 }, 'SPLASH': { splash: 1 }, 'TELEPORT': { splash: 1 }, 'BIDE': { bide: 1 }, 'RAGE': {},
   };
+  // Kestrel Blue / PureBlue (PureRGB 2.7.8) reworked many moves. These override FX by name; read from PureRGB's
+  // data/moves/moves.asm and engine/battle/effects.asm (side-effect chances: 10/30% status, 20/40% poison, 33% stat drops).
+  const PFX = {
+    'COMET PUNCH': { prio: 1 }, 'WING ATTACK': { prio: 1 }, 'SONICBOOM': { prio: 1, sec: ['flinch', 10] }, 'QUICK ATTACK': { prio: 1 },
+    'MIRROR MOVE': { prio: 1, mirror: 1 }, 'SWIFT': { prio: 1, sure: 1 }, 'TRANSFORM': { prio: 1, transform: 1 }, 'FLASH': { prio: 1, sec: ['flinch', 10] },
+    'MEGA PUNCH': { sec: ['flinch', 10], secType: ['FIGHTING', 30] }, 'VICEGRIP': { sec: ['par', 30] }, 'RAZOR WIND': { heal: 1 },
+    'WHIRLWIND': { sec: ['cnf', 30] }, 'ROAR': { sec: ['atk', 33] }, 'DIZZY PUNCH': { sec: ['cnf', 30] },
+    'FURY ATTACK': { hits: [2, 2] }, 'BARRAGE': { hits: [2, 2] }, 'FURY SWIPES': {}, 'SPIKE CANNON': { hits: [2, 3] },
+    'BONEMERANG': { hits: [2, 2], sec: ['spd', 30] }, 'DRILL PECK': { sec: ['flinch', 30] }, 'WATERFALL': { sec: ['flinch', 30] },
+    'ROCK SLIDE': { sec: ['flinch', 10] }, 'LOW KICK': { sec: ['flinch', 30] },
+    'TAKE DOWN': { heatRush: 1 }, 'DOUBLE-EDGE': { recoil: 4 }, 'SKY ATTACK': { recoil: 4 }, 'SKULL BASH': { crash: 1 }, 'SOLARBEAM': { sec: ['brn', 10] },
+    'POISON STING': { sec: ['psn', 40] }, 'SMOG': { sec: ['psn', 40] }, 'SLUDGE': { sec: ['psn', 40] }, 'POISON GAS': { sec: ['psn', 20], crit: 1 },
+    'ACID': { atkOrDef: 33 }, 'PSYWAVE': { sec: ['spc', 33] }, 'SUBMISSION': { selfHit: { atk: 1 } }, 'RAGE': { selfHit: { atk: 1 } },
+    'COUNTER': { drain: 1 }, 'SEISMIC TOSS': { fixed: 'level' }, 'NIGHT SHADE': {}, 'DRAGON RAGE': {}, 'SUPER FANG': { fixed: 'twothirds' }, 'EGG BOMB': {},
+    'GROWTH': { self: { spc: 1 }, healFrac: 3 }, 'WITHDRAW': { self: { def: 1 }, healFrac: 3 }, 'DEFENSE CURL': { self: { def: 1 }, curl: 1 },
+    'MEDITATE': { self: { atk: 1, spc: 1, spd: 1 } }, 'SHARPEN': { self: { atk: 1, acc: 1 } }, 'BIDE': { self: { atk: 1, def: 1 } },
+    'TELEPORT': { self: {}, healFrac: 4 }, 'CONSTRICT': { siphon: 1 }, 'KINESIS': { firewall: 1, sec: ['brn', 30] },
+    'SELFDESTRUCT': { recoil: 2, missRecoil: 4 }, 'EXPLOSION': { recoil: 2, missRecoil: 4 },
+  };
   // doubles targeting
   const ALL_ADJ = new Set(['EARTHQUAKE', 'SURF', 'SELFDESTRUCT', 'EXPLOSION']);
   const ALL_FOES = new Set(['BLIZZARD', 'ROCK SLIDE', 'RAZOR WIND', 'GROWL', 'LEER', 'TAIL WHIP', 'STRING SHOT', 'POISON GAS', 'SMOG', 'SWIFT', 'ACID']);
-  const fxOf = (m) => FX[m.name] || {};
+  const fxOf = (m) => (!(CUR && CUR.pure === false) && m.name in PFX ? PFX[m.name] : FX[m.name]) || {};
   const isSelfMove = (m) => { const f = fxOf(m); return !!(f.self || f.heal || f.rest || f.screen || f.sub || f.mist || f.focus || f.splash || f.conversion || f.haze || f.metronome || f.bide); };
   const targetKind = (m) => ALL_ADJ.has(m.name) ? 'alladj' : ALL_FOES.has(m.name) ? 'allfoes' : isSelfMove(m) ? 'self' : 'single';
   const CLASSIC_SPECIAL = new Set(['FIRE', 'WATER', 'GRASS', 'ELECTRIC', 'PSYCHIC', 'ICE', 'DRAGON']);
@@ -121,7 +140,7 @@ const KBattle = (() => {
 
   function create(opts) {
     // opts: {seed, doubles, sides:[{name, team:[mon...]}, ...]}
-    const B = { seed: opts.seed >>> 0, doubles: !!opts.doubles, turn: 0, log: [], over: false, winner: -1, phase: 'choose', split: opts.split !== false, chart: opts.chart || null };
+    const B = { seed: opts.seed >>> 0, doubles: !!opts.doubles, turn: 0, log: [], over: false, winner: -1, phase: 'choose', split: opts.split !== false, chart: opts.chart || null, shift: !!opts.shift, pure: opts.pure !== false };
     CUR = B;
     B.rng = rngFrom(B.seed);
     const n = B.doubles ? 2 : 1;
@@ -143,7 +162,9 @@ const KBattle = (() => {
     B.sides.forEach((s, si) => {
       s.active.forEach((ti, slot) => {
         const m = ti >= 0 ? s.team[ti] : null;
-        if (B.phase === 'replace') {
+        if (B.phase === 'shift') {
+          if ((B.shiftFor || []).includes(si) && alive(m) && bench(B, si).length) out[si].push({ slot, kind: 'shift' });
+        } else if (B.phase === 'replace') {
           if ((!m || m.hp <= 0) && bench(B, si).length) out[si].push({ slot, kind: 'replace' });
         } else if (alive(m)) {
           out[si].push({ slot, kind: forcedAction(m) ? 'forced' : 'move' });
@@ -167,11 +188,22 @@ const KBattle = (() => {
     CUR = B;
     if (B.over) return;
     if (B.phase === 'replace') {
+      const sent = [false, false];
       choices.forEach((cs, si) => (cs || []).forEach((c) => {
         if (c.kind !== 'switch') return; const s = B.sides[si];
-        if (s.team[c.to]?.hp > 0 && !s.active.includes(c.to)) { s.active[c.slot] = c.to; resetVolatile(s.team[c.to]); B.log.push({ t: 'switch', side: si, slot: c.slot, idx: c.to }); say(B, `${s.name} sent out ${s.team[c.to].name}!`); }
+        if (s.team[c.to]?.hp > 0 && !s.active.includes(c.to)) { s.active[c.slot] = c.to; resetVolatile(s.team[c.to]); B.log.push({ t: 'switch', side: si, slot: c.slot, idx: c.to }); say(B, `${s.name} sent out ${s.team[c.to].name}!`); sent[si] = true; }
       }));
-      B.phase = 'choose'; afterFaints(B); return;
+      B.phase = 'choose';
+      // Shift style: when only one side sent a Pokémon in, the other side may switch too
+      if (B.shift) {
+        const may = [0, 1].filter((si) => sent[1 - si] && !sent[si] && B.sides[si].active.some((i) => i >= 0 && alive(B.sides[si].team[i])) && bench(B, si).length);
+        if (may.length) { B.shiftFor = may; B.phase = 'shift'; return; }
+      }
+      afterFaints(B); return;
+    }
+    if (B.phase === 'shift') {
+      choices.forEach((cs, si) => (cs || []).forEach((c) => { if (c.kind === 'switch' && (B.shiftFor || []).includes(si)) doSwitch(B, si, c.slot, c.to); }));
+      B.shiftFor = null; B.phase = 'choose'; afterFaints(B); return;
     }
     B.turn++; B.log.push({ t: 'turn', n: B.turn });
     const acts = [];
@@ -343,6 +375,7 @@ const KBattle = (() => {
     if (!accuracyHits(B, m, t, mv, f)) {
       say(B, `${label(B, m)}'s attack missed!`);
       if (f.crash) { hurt(B, m, 1); say(B, `${label(B, m)} kept going and crashed!`); }
+      if (f.missRecoil && alive(m)) { hurt(B, m, Math.max(1, Math.floor(m.maxhp / f.missRecoil))); say(B, `${label(B, m)} is hit with recoil!`); }
       m.v.rampage = m.v.rampage && m.v.rampage; return false;
     }
     if (f.ohko) {
@@ -353,21 +386,26 @@ const KBattle = (() => {
     let total = 0, n = 0; B.defer = [];
     for (let h = 0; h < hits && alive(t); h++) {
       let dmg;
-      if (f.fixed) dmg = f.fixed === 'level' ? m.level : f.fixed === 'half' ? Math.max(1, Math.floor(t.hp / 2)) : f.fixed === 'psywave' ? Math.max(1, B.rng.int(Math.floor(m.level * 1.5))) : f.fixed;
+      if (f.fixed) dmg = f.fixed === 'level' ? m.level : f.fixed === 'half' ? Math.max(1, Math.floor(t.hp / 2)) : f.fixed === 'twothirds' ? Math.max(1, Math.floor(t.hp * 2 / 3)) : f.fixed === 'psywave' ? Math.max(1, B.rng.int(Math.floor(m.level * 1.5))) : f.fixed;
       else {
-        const r = calcDamage(B, m, t, { ...mv, type }, { cat, spread }); dmg = r.dmg;
+        const r = calcDamage(B, m, t, { ...mv, type, power: f.firewall && t.status === 'brn' ? mv.power * 2 : mv.power }, { cat, spread }); dmg = r.dmg;
+        if (t.v.curl && eff > 1) dmg = Math.max(1, Math.floor(dmg / eff)); // Defense Curl: super effective hits land as normal
         if (r.crit) say(B, 'Critical hit!');
       }
       hurt(B, t, dmg, m, cat); total += dmg; n++;
     }
     if (hits > 1) say(B, `Hit ${n} time(s)!`);
-    if (!f.fixed) { if (eff > 1) say(B, `It's super effective!`); else if (eff < 1) say(B, `It's not very effective...`); }
+    if (!f.fixed) { if (eff > 1 && !t.v.curl) say(B, `It's super effective!`); else if (eff < 1) say(B, `It's not very effective...`); }
     for (const x of B.defer) { B.log.push({ t: 'faint', side: x.side, idx: x.idx }); say(B, `${label(B, x)} fainted!`, 'faint'); } B.defer = null;
     if (f.drain && total) { const h = Math.max(1, Math.floor(total / 2)); heal(B, m, h); say(B, `${label(B, m)} drained ${label(B, t)}'s energy.`); }
     if (f.recoil && total && alive(m)) { hurt(B, m, Math.max(1, Math.floor(total / f.recoil))); say(B, `${label(B, m)} is hit with recoil!`); }
     if (type === 'FIRE' && t.status === 'frz' && alive(t)) { t.status = ''; say(B, `${label(B, t)} thawed out!`); }
     if (f.trap && alive(t)) { t.v.trapped = 1 + B.rng.int(4); t.v.trapBy = m; t.v.trapDmg = Math.max(1, Math.floor(t.maxhp / 16)); }
-    if (f.sec && alive(t) && !t.v.sub) secondary(B, m, t, f.sec);
+    if (f.sec && alive(t) && !t.v.sub) secondary(B, m, t, f.secType && m.types.includes(f.secType[0]) ? [f.sec[0], f.secType[1]] : f.sec);
+    if (f.atkOrDef && alive(t) && !t.v.sub) secondary(B, m, t, [B.rng.int(2) ? 'def' : 'atk', f.atkOrDef]);
+    if (f.heatRush) { if (alive(t) && !t.v.sub) secondary(B, m, t, ['brn', 30]); if (alive(m) && m.types.includes('FIRE') && B.rng.chance(40)) boost(B, m, 'spc', 1); }
+    if (f.selfHit && alive(m)) for (const [k, v] of Object.entries(f.selfHit)) boost(B, m, k, v);
+    if (f.siphon && alive(m) && (m.status || m.v.cnf)) { m.status = ''; m.v.cnf = 0; m.slp = 0; say(B, `${label(B, m)} shook off its status!`); }
     return true;
   }
   function calcDamage(B, m, t, mv, o = {}) {
@@ -442,7 +480,12 @@ const KBattle = (() => {
     return true;
   }
   function selfMove(B, m, mv, f) {
-    if (f.self) { for (const [k, v] of Object.entries(f.self)) boost(B, m, k, v); return true; }
+    if (f.self) {
+      for (const [k, v] of Object.entries(f.self)) boost(B, m, k, v);
+      if (f.curl) m.v.curl = 1;
+      if (f.healFrac && m.hp < m.maxhp) { heal(B, m, Math.max(1, Math.floor(m.maxhp / f.healFrac))); say(B, `${label(B, m)} regained health!`); }
+      return true;
+    }
     if (f.heal) { if (m.hp >= m.maxhp) { say(B, 'But it failed!'); return false; } heal(B, m, Math.floor(m.maxhp / 2)); say(B, `${label(B, m)} regained health!`); return true; }
     if (f.rest) { if (m.hp >= m.maxhp) { say(B, 'But it failed!'); return false; } heal(B, m, m.maxhp); m.status = 'slp'; m.slp = 2; m.slpFor = 0; m.tox = 0; say(B, `${label(B, m)} started sleeping!`); return true; }
     if (f.screen) { const s = B.sides[m.side]; if (s.screens[f.screen]) { say(B, 'But it failed!'); return false; } s.screens[f.screen] = 5; say(B, `${label(B, m)} is protected by ${mv.name}!`); return true; }
@@ -519,6 +562,7 @@ const KBattle = (() => {
       }
       const m = monAt(B, si, r.slot);
       if (r.kind === 'forced') { out.push({ slot: r.slot, kind: 'forced' }); continue; }
+      if (r.kind === 'shift') { out.push({ slot: r.slot, kind: 'stay' }); continue; }
       const foes = foesOf(B, m);
       let best = null, bv = -1e9;
       for (const i of usableMoves(m)) {
@@ -543,7 +587,7 @@ const KBattle = (() => {
     if (!t) return 0;
     const f = fxOf(mv), cat = category(mv);
     if (cat === 'status') return 0;
-    if (f.fixed) return 100 * (f.fixed === 'level' ? m.level : f.fixed === 'half' ? t.hp / 2 : f.fixed === 'psywave' ? m.level * 0.75 : f.fixed) / t.maxhp;
+    if (f.fixed) return 100 * (f.fixed === 'level' ? m.level : f.fixed === 'half' ? t.hp / 2 : f.fixed === 'twothirds' ? t.hp * 2 / 3 : f.fixed === 'psywave' ? m.level * 0.75 : f.fixed) / t.maxhp;
     if (f.ohko) return speedOf(t) > speedOf(m) ? 0 : (mv.acc || 30) * 1.0;
     if (f.needSleep && t.status !== 'slp') return 0;
     const phys = cat === 'physical';

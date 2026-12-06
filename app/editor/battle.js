@@ -164,7 +164,7 @@ const KBUI = (() => {
         <label class="f">Team size<select onchange="KBUI.set('size', +this.value)">${[1, 2, 3, 4, 5, 6].map((n) => `<option ${n === +ST.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
       <p class="dim">${esc(rulesNote())} ${ROM ? 'Sprites and the type chart come from your game.' : ''}</p>
-      ${!ROM ? `<p class="dim">No sprites yet: <label class="linkish">pick your Kestrel Blue / PureBlue game file<input type="file" accept=".gb,.gbc" style="display:none" onchange="KBUI.pickRom(this)"></label> (it stays on this device).</p>` : ''}
+      ${romNote()}
       <p class="dim">${esc(fmt.desc)}${fmt.level ? ` Everyone is set to level ${fmt.level} for this battle (your save isn't changed).` : ''}</p>
       <label class="row"><input type="checkbox" ${ST.hack ? 'checked' : ''} onchange="KBUI.set('hack', this.checked)"> Hackmons <span class="dim">(keep edited stats and types, glitch Pokémon and repeat moves allowed; the format's rules still apply)</span></label>
       <h4>${opp === 'local' ? 'Player 1 team' : 'Your team'}</h4>
@@ -176,6 +176,7 @@ const KBUI = (() => {
         ${ST.src2 === 'pick' ? pickList('picked2') : ''}
         ${ST.src2 === 'code' ? `<textarea rows="2" style="width:100%" placeholder="Paste player 2's team code" oninput="ST_set('code2', this.value)">${esc(ST.code2)}</textarea>` : ''}` : ''}
       ${opp.startsWith('ai') ? '<p class="dim">The computer gets a random team that fits the rules.</p>' : ''}
+      <label class="f">Battle style<select id="bstyle" onchange="KBUI.set('style', this.value)"><option value="set" ${ST.style !== 'shift' ? 'selected' : ''}>Set (no free switch after a faint, like link battles)</option><option value="shift" ${ST.style === 'shift' ? 'selected' : ''}>Shift (you may switch when they send in a new Pokémon)</option></select></label>
       ${opp === 'online' ? `<div class="row"><button class="primary" onclick="KBUI.host()">Make a room</button> <span class="dim">or</span>
         <input id="roomcode" placeholder="Room code" maxlength="8" style="width:110px;text-transform:uppercase" value="${esc(ST.room)}"> <button onclick="KBUI.join()">Join</button></div>
         <p class="dim">Both players open Battle. One makes a room and reads the code to the other, who joins. The room maker's rules are used.</p>` : ''}
@@ -183,7 +184,7 @@ const KBUI = (() => {
       ${opp !== 'online' ? `<div class="row"><button class="primary" onclick="KBUI.start()">Start battle</button></div>` : ''}
       ${ST.msg ? `<p class="warn">${esc(ST.msg)}</p>` : ''}
     </div>`;
-    if (!romTried) ensureRom().then((r) => { if (r) rerender(); });
+    if (!romTried && !romBusy) ensureRom().then(() => rerender());
   }
   function teamSummary(team) {
     if (!team.length) return '<p class="dim">No Pokémon chosen yet.</p>';
@@ -204,7 +205,7 @@ const KBUI = (() => {
     const split = !(D && D.game === 'PureBlue');
     let chart = null;
     if (ROM) {
-      const A = 0x0F645A; chart = {};
+      const A = chartAt(ROM); chart = {}; if (A < 0) return { split, chart: null, shift: ST.style === 'shift' };
       for (let i = 0; i < 200; i++) {
         const a = ROM[A + i * 3]; if (a === 0xFF) break;
         const d = ROM[A + i * 3 + 1], x = ROM[A + i * 3 + 2];
@@ -213,7 +214,7 @@ const KBUI = (() => {
       }
       if (Object.keys(chart).length < 10) chart = null;
     }
-    return { split, chart };
+    return { split, chart, shift: ST.style === 'shift' };
   }
   const rulesNote = () => D && D.game === 'PureBlue' ? 'PureBlue rules: physical or special goes by the move\'s type (classic).' : 'Kestrel Blue rules: each move is physical or special on its own (the split).';
 
@@ -239,7 +240,7 @@ const KBUI = (() => {
   function aiPreview(team, n) { return team.map((m, i) => [i, KEYS.reduce((a, k) => a + m.stats[k], 0)]).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]); }
   function launch(t1, t2) {
     const R = BT.rules || gameRules();
-    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, split: R.split, chart: R.chart, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
+    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, split: R.split, chart: R.chart, shift: !!R.shift, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
     B.movePool = Object.values(D.moves).map((m) => ({ name: m.name, type: m.type.replace('_TYPE', ''), power: m.power, acc: m.acc || 100, pp: m.pp }));
     BT.B = B; BT.pending = [null, null]; BT.draft = [[], []]; BT.step = 0; BT.logPos = 0;
     BT.view = snapshot(B); BT.view.act = B.sides.map((s) => s.active.map(() => -1));
@@ -271,26 +272,43 @@ const KBUI = (() => {
   // ---------- battle screen (Gen 1 style; sprites come from the player's own ROM) ----------
   let ROM = null, romTried = false;
   const TOKEN = new URLSearchParams(location.search).get('t') || '';
-  const romOk = (r) => r && r.length > 0x2C6445 + 40 && r[0x2C6445] === 1;
+  const BATTLE_VER = 'v30';
+  let romWhy = [];
+  const romOk = (r, src) => {
+    if (!r || !r.length) { if (src) romWhy.push(src + ': no file'); return false; }
+    const b = typeof Gen1Pic !== 'undefined' && Gen1Pic.findBase ? Gen1Pic.findBase(r) : (r[0x2C6445] === 1 ? 0x2C6445 : -1);
+    if (src) romWhy.push(`${src}: ${(r.length / 1048576).toFixed(1)} MB, ${b >= 0 ? 'Pokémon table found' : 'no Pokémon table'}`);
+    if (b >= 0 && typeof Gen1Pic !== 'undefined' && Gen1Pic.useRom) Gen1Pic.useRom(r);
+    return b >= 0;
+  };
+  // type chart: PureRGB's starts WATER>FIRE x2, FIRE>GRASS x2, FIRE>ICE x2
+  function chartAt(rom) {
+    const sig = [0x15, 0x14, 20, 0x14, 0x16, 20, 0x14, 0x19, 20];
+    const hit = (i) => sig.every((v, k) => rom[i + k] === v);
+    if (hit(0x0F645A)) return 0x0F645A;
+    for (let i = 0; i + 9 < rom.length; i++) if (rom[i] === 0x15 && hit(i)) return i;
+    return -1;
+  }
   // ROM from IndexedDB directly (same site as the app), so it works even when the app page around the editor is an older version
   function idbRom() {
     return new Promise((res) => {
       if (!window.indexedDB) return res(null);
       const rq = indexedDB.open('kestrel');
-      rq.onerror = () => res(null);
+      rq.onerror = () => { romWhy.push('storage: ' + (rq.error && rq.error.message)); res(null); };
       rq.onupgradeneeded = () => { try { rq.transaction.abort(); } catch (e) {} res(null); };
       rq.onsuccess = () => {
         const db = rq.result;
-        if (!db.objectStoreNames.contains('games') || !db.objectStoreNames.contains('roms')) { db.close(); return res(null); }
+        if (!db.objectStoreNames.contains('games') || !db.objectStoreNames.contains('roms')) { romWhy.push('storage: no game library'); db.close(); return res(null); }
         const g = db.transaction('games').objectStore('games').getAll();
         g.onerror = () => { db.close(); res(null); };
         g.onsuccess = async () => {
           const games = (g.result || []).filter((x) => x.system !== 'gba' && (!x.size || x.size > 0x2C6445))
             .sort((a, b) => (/kestrel/i.test(b.name) - /kestrel/i.test(a.name)) || ((b.played || 0) - (a.played || 0)));
+          romWhy.push(`storage: ${(g.result || []).length} games, ${games.length} Game Boy`);
           for (const x of games) {
             const r = await new Promise((ok) => { const q = db.transaction('roms').objectStore('roms').get(x.id); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); });
             const u = r ? new Uint8Array(r) : null;
-            if (romOk(u)) { db.close(); return res(u); }
+            if (romOk(u, 'storage ' + String(x.name || '').slice(0, 24))) { db.close(); return res(u); }
           }
           db.close(); res(null);
         };
@@ -302,12 +320,23 @@ const KBUI = (() => {
     if (ROM) return ROM;
     if (romBusy) return romBusy;
     romBusy = (async () => {
-      try { const be = window.parent !== window && window.parent.KestrelEditorBackend; if (be && be.rom) { const r = await be.rom(); if (romOk(r)) ROM = new Uint8Array(r); } } catch (e) {}
-      if (!ROM) { try { const r = await idbRom(); if (r) ROM = r; } catch (e) {} }
-      if (!ROM && TOKEN) { try { const r = await fetch('api/rom?t=' + TOKEN); if (r.ok) { const u = new Uint8Array(await r.arrayBuffer()); if (romOk(u)) ROM = u; } } catch (e) {} }
+      romWhy = [];
+      try {
+        const be = window.parent !== window && window.parent.KestrelEditorBackend;
+        if (!be) romWhy.push('app: not found'); else if (!be.rom) romWhy.push('app: older version (no game hand-off)');
+        else { const r = await be.rom(); if (romOk(r, 'app')) ROM = new Uint8Array(r); }
+      } catch (e) { romWhy.push('app: ' + (e && e.message || e)); }
+      if (!ROM) { try { const r = await idbRom(); if (r) ROM = r; } catch (e) { romWhy.push('storage: ' + (e && e.message || e)); } }
+      if (!ROM && TOKEN) { try { const r = await fetch('api/rom?t=' + TOKEN); if (r.ok) { const u = new Uint8Array(await r.arrayBuffer()); if (romOk(u, 'PC')) ROM = u; } else romWhy.push('PC: ' + r.status); } catch (e) { romWhy.push('PC: ' + (e && e.message || e)); } }
       romTried = true; romBusy = null; return ROM;
     })();
     return romBusy;
+  }
+  // sprites load by themselves from the game library; the picker only shows if that failed, with the reason
+  function romNote() {
+    if (ROM) return '';
+    if (!romTried) return '<p class="dim">Loading sprites from your game…</p>';
+    return `<p class="dim">Sprites couldn't load from your game library (${esc(romWhy.join(' · ') || 'no game found')}). Last resort: <label class="linkish">pick the game file<input type="file" accept=".gb,.gbc" style="display:none" onchange="KBUI.pickRom(this)"></label>.<br><small>Battle ${BATTLE_VER}</small></p>`;
   }
   function pickRom(input) {
     const f = input.files && input.files[0]; if (!f) return;
@@ -411,7 +440,7 @@ const KBUI = (() => {
       <div class="gwrap"><div class="gscene ${B.doubles ? 'dbl' : ''}" id="gscene">${sceneHTML(B)}</div>
       <div class="gtext" id="gtext" onclick="KBUI.skip()">${esc(last)}</div></div>
       ${BT.playing ? '' : fieldInfo(B)}
-      ${!ROM ? `<p class="dim">No sprites yet: <label class="linkish">pick your Kestrel Blue / PureBlue game file<input type="file" accept=".gb,.gbc" style="display:none" onchange="KBUI.pickRom(this)"></label> to show the Pokémon (it stays on this device).</p>` : ''}
+      ${romNote()}
       ${BT.playing ? '<p class="dim" style="text-align:center">Tap the text to speed up</p>' : B.over ? `<div class="row"><b class="${B.winner === me || BT.mode === 'local' ? 'ok' : 'warn'}">${B.winner < 0 ? 'Draw!' : esc(B.sides[B.winner].name) + ' won!'}</b>
         ${BT.mode !== 'online' ? '<button class="primary" onclick="KBUI.rematch()">Rematch</button>' : ''}<button onclick="KBUI.quit()">New battle</button></div>`
         : `<div class="bctl ${controls.length > 1 ? 'two' : ''}">${controls.map((si) => controlPanel(B, si)).join('')}</div>`}
@@ -461,6 +490,7 @@ const KBUI = (() => {
     BT.view = snapshot(BT.B); fast = false;
     if (BT.B.over) BT.text = BT.B.winner < 0 ? 'Draw!' : `${BT.B.sides[BT.B.winner].name} won!`;
     else if (BT.B.phase === 'replace') BT.text = 'Choose the next Pokémon!';
+    else if (BT.B.phase === 'shift') BT.text = 'Will you switch?';
     else { const m = KBattle.monAt(BT.B, BT.me, 0); BT.text = BT.mode === 'local' ? 'Choose your moves!' : (m && m.hp > 0 ? `What will ${m.name} do?` : ''); }
     rerender();
   }
@@ -478,6 +508,12 @@ const KBUI = (() => {
         ${m.status ? `<span class="gst">${STAT_TXT[m.status]}</span>` : ''}</div>
         <div class="fhead">${hpBar(m.hp / m.maxhp)}<span class="fhp">${m.hp}/${m.maxhp}</span></div>${statRow(m)}${moveList(m)}
         <button class="primary" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'switch',to:${i}})">${label} ${esc(m.name)}</button></div>`; }).join('');
+    if (r.kind === 'shift') {
+      const foes = B.sides[1 - si].active.map((_, k) => KBattle.monAt(B, 1 - si, k)).filter(KBattle.alive).map((x) => esc(x.name)).join(' and ');
+      const mine = KBattle.monAt(B, si, r.slot);
+      return `<div class="ctl">${head}<p>${esc(B.sides[1 - si].name)} sent out ${foes}. Will you switch ${esc(mine.name)}?</p>
+        <button class="primary" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'stay'})">Keep ${esc(mine.name)}</button><div class="swgrid">${benchBtns('Switch to')}</div></div>`;
+    }
     if (r.kind === 'replace') return `<div class="ctl">${head}<p>Choose who goes in${B.doubles ? ` (slot ${r.slot + 1})` : ''}:</p><div class="swgrid">${benchBtns('Send in')}</div></div>`;
     const m = KBattle.monAt(B, si, r.slot);
     if (r.kind === 'forced') return `<div class="ctl">${head}<p>${esc(m.name)} is busy this turn.</p><button class="primary" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'forced'})">Continue</button></div>`;

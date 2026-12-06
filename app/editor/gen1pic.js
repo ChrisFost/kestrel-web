@@ -80,7 +80,16 @@ const Gen1Pic = (() => {
   }
 
   // PureRGB 2.7.8 / Kestrel Blue base stats table (35-byte entries with picture banks)
-  const BASE_STATS = 0x2C6445, ENTRY = 35;
+  const ENTRY = 35; let BASE_STATS = 0x2C6445;
+  // find the table: entries numbered 1, 2, 3... every 35 bytes (known spot first, then a scan of the whole file)
+  function findBase(rom) {
+    if (!rom || rom.length < 0x8000) return -1;
+    const ok = (i) => { if (i < 0 || i + 151 * ENTRY > rom.length) return false; for (let k = 0; k < 151; k++) if (rom[i + k * ENTRY] !== k + 1) return false; return true; };
+    if (ok(0x2C6445)) return 0x2C6445;
+    for (let i = 0; i + 151 * ENTRY < rom.length; i++) if (rom[i] === 1 && rom[i + ENTRY] === 2 && rom[i + 2 * ENTRY] === 3 && ok(i)) return i;
+    return -1;
+  }
+  function useRom(rom) { const b = findBase(rom); if (b >= 0 && b !== BASE_STATS) { BASE_STATS = b; cache.clear(); } return b; }
   const romAddr = (bank, ptr) => bank * 0x4000 + (ptr - 0x4000);
   function picOf(rom, dex, back) {
     const b = BASE_STATS + (dex - 1) * ENTRY;
@@ -112,6 +121,6 @@ const Gen1Pic = (() => {
     }
     cache.set(k, url); return url;
   }
-  return { decompress, picOf, dataUrl, clear: () => cache.clear() };
+  return { decompress, picOf, dataUrl, findBase, useRom, clear: () => cache.clear() };
 })();
 if (typeof module !== 'undefined') module.exports = Gen1Pic;
