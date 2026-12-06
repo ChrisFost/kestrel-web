@@ -64,6 +64,7 @@
     </div>
     <div class="main-controls">
       <div id="dpad" class="dpad"><div class="dpad-h"></div><div class="dpad-v"></div></div>
+      <div id="stick" class="stick hidden"><div class="stick-ring"><i class="up"></i><i class="down"></i><i class="left"></i><i class="right"></i></div><div class="stick-knob"></div></div>
       <div class="face">
         <div class="btn round b" data-key="2">B</div>
         <div class="btn round a" data-key="1">A</div>
@@ -213,6 +214,14 @@
   <p class="small app-ver"></p>
   <label class="field">Link relay address
     <input id="set-relay" placeholder="wss://your-relay.example.workers.dev" autocomplete="off" autocapitalize="off">
+  </label>
+  <label class="field">Direction control
+    <select id="set-padmode">
+      <option value="dpad">D-pad</option>
+      <option value="stick">Joystick (4 directions)</option>
+      <option value="stick8">Joystick (with diagonals)</option>
+    </select>
+    <span class="small">Saved on this phone. Your thumb keeps steering even if it slides off the D-pad or joystick.</span>
   </label>
   <label class="field check"><input id="set-haptic" type="checkbox"> Button click sound</label>
   <label class="field">GBA BIOS (optional, your own dump)

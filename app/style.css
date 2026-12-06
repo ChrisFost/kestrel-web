@@ -61,6 +61,21 @@ input, select { font: inherit; color: var(--text); background: #11131a; border: 
 .dpad.down.up .dpad-v { background: var(--btn-on); }
 .dpad.left .dpad-h { background: linear-gradient(90deg, var(--btn-on) 0 34%, var(--btn) 34%); }
 .dpad.right .dpad-h { background: linear-gradient(90deg, var(--btn) 66%, var(--btn-on) 66%); }
+/* joystick (Settings > Direction control): same footprint as the D-pad */
+.stick { position: relative; width: 150px; height: 150px; touch-action: none; flex: none; }
+.stick-ring { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, #1d2029 0 38%, var(--btn) 39%);
+  border: 1px solid var(--line); box-shadow: inset 0 2px 10px rgba(0,0,0,0.45); }
+.stick-ring i { position: absolute; width: 0; height: 0; border: 7px solid transparent; opacity: 0.55; }
+.stick-ring i.up { left: 50%; top: 8px; margin-left: -7px; border-bottom-color: var(--dim); border-top-width: 0; }
+.stick-ring i.down { left: 50%; bottom: 8px; margin-left: -7px; border-top-color: var(--dim); border-bottom-width: 0; }
+.stick-ring i.left { top: 50%; left: 8px; margin-top: -7px; border-right-color: var(--dim); border-left-width: 0; }
+.stick-ring i.right { top: 50%; right: 8px; margin-top: -7px; border-left-color: var(--dim); border-right-width: 0; }
+.stick.up i.up { border-bottom-color: var(--btn-on); opacity: 1; } .stick.down i.down { border-top-color: var(--btn-on); opacity: 1; }
+.stick.left i.left { border-right-color: var(--btn-on); opacity: 1; } .stick.right i.right { border-left-color: var(--btn-on); opacity: 1; }
+.stick-knob { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #4a5064, #2f3442 70%); border: 1px solid #454b5e;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.5); pointer-events: none; transition: transform .08s ease-out; }
+.stick.held .stick-knob { transition: none; border-color: var(--btn-on); }
 .face { position: relative; width: 160px; height: 130px; }
 .round { position: absolute; width: 70px; height: 70px; border-radius: 50%; font-size: 22px; }
 .round.a { right: 0; top: 0; } .round.b { left: 0; bottom: 0; }

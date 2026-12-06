@@ -180,24 +180,23 @@ const Pad = {
     const pad = $('#pad');
     const update = (e) => {
       e.preventDefault();
+      // D-pad / joystick: the finger that lands on it owns it until lifted, even if it rolls or slides off,
+      // so a direction never jumps to another control or drops mid-walk
+      for (const t of e.changedTouches || []) {
+        if ((e.type === 'touchend' || e.type === 'touchcancel') && t.identifier === this.stickId) this.stickRelease();
+        if (e.type === 'touchstart' && this.stickId === null) {
+          const el = document.elementFromPoint(t.clientX, t.clientY);
+          if (el && el.closest(this.mode === 'dpad' ? '#dpad' : '#stick')) { this.stickId = t.identifier; this.stickDir = 0; }
+        }
+      }
+      // a lost touchend (iOS can drop one) must not leave the control stuck to a finger that is gone
+      if (this.stickId !== null && ![...e.touches].some((t) => t.identifier === this.stickId)) this.stickRelease();
       let k = 0; let ff = false; let rew = false;
       for (const t of e.touches) {
+        if (t.identifier === this.stickId) { k |= this.stickMove(t); continue; }
         const el = document.elementFromPoint(t.clientX, t.clientY);
         if (!el) continue;
-        const dp = el.closest('#dpad');
-        if (dp) {
-          const r = dp.getBoundingClientRect();
-          const dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
-          const dead = r.width * 0.12;
-          if (Math.hypot(dx, dy) > dead) {
-            const ang = Math.atan2(dy, dx) * 180 / Math.PI; // -180..180, 0 = right
-            if (ang > -67.5 && ang < 67.5) k |= KEY.RIGHT;
-            if (ang > 112.5 || ang < -112.5) k |= KEY.LEFT;
-            if (ang > 22.5 && ang < 157.5) k |= KEY.DOWN;
-            if (ang < -22.5 && ang > -157.5) k |= KEY.UP;
-          }
-          continue;
-        }
+        if (el.closest('#stick') || el.closest('#dpad')) continue; // a second finger on the direction control does nothing
         const b = el.closest('[data-key]');
         if (b) k |= +b.dataset.key;
         if (el.closest('#btn-rew')) rew = true;
@@ -219,7 +218,9 @@ const Pad = {
     const mouse = (e) => {
       if (e.type === 'mousedown') mouseDown = true;
       if (e.type === 'mouseup') mouseDown = false;
-      update({ preventDefault() {}, touches: mouseDown ? [{ clientX: e.clientX, clientY: e.clientY }] : [] });
+      const t = { identifier: 'mouse', clientX: e.clientX, clientY: e.clientY };
+      const type = e.type === 'mousedown' ? 'touchstart' : e.type === 'mouseup' ? 'touchend' : 'touchmove';
+      update({ preventDefault() {}, type, changedTouches: [t], touches: mouseDown ? [t] : [] });
     };
     pad.addEventListener('mousedown', mouse); window.addEventListener('mouseup', mouse); pad.addEventListener('mousemove', (e) => mouseDown && mouse(e));
     // keyboard
@@ -236,6 +237,58 @@ const Pad = {
     window.addEventListener('keyup', (e) => { if (map[e.key]) this.kbKeys &= ~map[e.key]; if (e.key === 'Tab') this.ff = false; if (e.key === 'r') this.rewind = false; this.render(); });
     // gamepads
     window.addEventListener('gamepadconnected', () => toast('Controller connected'));
+  },
+  // ---- joystick
+  mode: 'dpad', stickId: null, stickDir: 0,
+  setMode(m) {
+    this.mode = ['dpad', 'stick', 'stick8'].includes(m) ? m : 'dpad';
+    $('#dpad').classList.toggle('hidden', this.mode !== 'dpad');
+    $('#stick').classList.toggle('hidden', this.mode === 'dpad');
+    this.stickRelease();
+  },
+  stickMove(t) {
+    const stick = this.mode !== 'dpad';
+    const st = $(stick ? '#stick' : '#dpad'), r = st.getBoundingClientRect();
+    const R = r.width / 2;
+    const dx = t.clientX - (r.left + R), dy = t.clientY - (r.top + R);
+    const dist = Math.hypot(dx, dy);
+    if (stick) {
+      const max = R * 0.55; // knob travel
+      const kx = dist > max ? dx * max / dist : dx, ky = dist > max ? dy * max / dist : dy;
+      st.querySelector('.stick-knob').style.transform = `translate(${kx}px, ${ky}px)`;
+      st.classList.add('held');
+    }
+    // dead zone: joystick 22% of the radius, D-pad 15%; a little less to keep going than to start
+    const dead = R * (stick ? 0.22 : 0.15) * (this.stickDir ? 0.8 : 1);
+    let dir = 0;
+    if (dist > dead) {
+      const ang = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360; // 0 = right, 90 = down
+      const near = (a, half) => Math.abs(((ang - a + 540) % 360) - 180) <= half;
+      const dirs = [[0, KEY.RIGHT], [90, KEY.DOWN], [180, KEY.LEFT], [270, KEY.UP]];
+      if (this.mode === 'stick8') {
+        // 8 ways, diagonals get a narrow 30° wedge so straight lines stay easy
+        for (const [a, key] of dirs) if (near(a, 37.5)) dir |= key;
+        for (const [a, key] of [[45, KEY.RIGHT | KEY.DOWN], [135, KEY.DOWN | KEY.LEFT], [225, KEY.LEFT | KEY.UP], [315, KEY.UP | KEY.RIGHT]])
+          if (near(a, 15)) dir = key;
+      } else {
+        // 4 ways, one direction at a time (90° wedges); keep the current one until the thumb is 10° past the 45° line
+        const cur = dirs.find(([, key]) => key === this.stickDir);
+        if (cur && near(cur[0], 55)) dir = cur[1];
+        else for (const [a, key] of dirs) if (near(a, 45)) { dir = key; break; }
+      }
+    }
+    this.stickDir = dir;
+    if (stick) {
+      st.classList.toggle('up', !!(dir & KEY.UP)); st.classList.toggle('down', !!(dir & KEY.DOWN));
+      st.classList.toggle('left', !!(dir & KEY.LEFT)); st.classList.toggle('right', !!(dir & KEY.RIGHT));
+    }
+    return dir;
+  },
+  stickRelease() {
+    this.stickId = null; this.stickDir = 0;
+    const st = $('#stick'); if (!st) return;
+    st.querySelector('.stick-knob').style.transform = '';
+    st.classList.remove('held', 'up', 'down', 'left', 'right');
   },
   tick() {
     if (!Audio.ctx) return;
@@ -270,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v24 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v26 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable
@@ -710,6 +763,7 @@ window.KestrelEditorBackend = {
   async data() { return JSON.parse(Core.m.UTF8ToString(Core.m._k_editor_data())); },
   async read() { const p = Core.m._k_live_get(); return Core.out(p); },
   async apply(bytes) { const msg = Core.m.UTF8ToString(Core.m._k_live_put(Core.bytesIn(bytes))); if (!msg) Player.flushSave(true); return { ok: !msg, msg }; },
+  async rom() { const r = Player.game && await DB.get('roms', Player.game.id); return r ? new Uint8Array(r) : null; },
   close() { closeSheets(); Player.resume(); },
 };
 const Editor = {
@@ -1015,6 +1069,7 @@ $('#btn-share').addEventListener('click', shareSite);
 $('#btn-settings').addEventListener('click', async () => {
   $('#set-relay').value = await setting('relay', '');
   $('#set-haptic').checked = await setting('click', false);
+  $('#set-padmode').value = Pad.mode;
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
     const est = await navigator.storage.estimate();
@@ -1024,6 +1079,7 @@ $('#btn-settings').addEventListener('click', async () => {
   openSheet('#settings-sheet');
 });
 $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.value.trim()));
+$('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1047,6 +1103,7 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   await DB.open();
   Pad.init();
   Pad.click = await setting('click', false);
+  Pad.setMode(await setting('padMode', 'dpad'));
   const relayDefault = window.KESTREL_RELAY || '';
   if (relayDefault && !(await setting('relay', ''))) await setSetting('relay', relayDefault);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;

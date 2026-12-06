@@ -39,7 +39,7 @@ const KBUI = (() => {
   }
   function moveInfo(id, ups) {
     const d = D.moves[id]; if (!d) return null;
-    return { name: d.name, type: d.type.replace('_TYPE', ''), power: d.power, acc: d.acc ? Math.round(d.acc * 100 / 255) : 100, pp: Gen1Save.maxPP(D, id, ups || 0) || d.pp };
+    return { name: d.name, type: d.type.replace('_TYPE', ''), power: d.power, acc: d.acc || 100, pp: Gen1Save.maxPP(D, id, ups || 0) || d.pp };
   }
   // save mon -> battle mon
   function fromSave(m, hack) {
@@ -51,7 +51,7 @@ const KBUI = (() => {
     const bm = { name: m.nick || name, species: name, dex: L ? L.natdex : sp.dex, level: m.level, types: typeIds.map((t) => (D.types[t] || 'NORMAL')),
       base, dvs: m.dvs, statexp: m.statexp, baseSpd: base[3],
       moves: m.moves.map((id, i) => id ? moveInfo(id, (m.ppups || [])[i]) : null).filter(Boolean),
-      legend: L ? L.class : (GEN1_LEGEND[N(name)] || null), stage: stageOf(name, L), pack: !!L, hack: !!hack };
+      legend: L ? L.class : (GEN1_LEGEND[N(name)] || null), stage: stageOf(name, L), pack: !!L, hack: !!hack, spriteDex: sp.dex };
     bm.stats = (hack && m.stats) ? Object.fromEntries(KEYS.map((k, i) => [k, m.stats[i]])) : calcFromBase(base, m.level, m.dvs, m.statexp);
     return bm;
   }
@@ -180,6 +180,7 @@ const KBUI = (() => {
       ${opp !== 'online' ? `<div class="row"><button class="primary" onclick="KBUI.start()">Start battle</button></div>` : ''}
       ${ST.msg ? `<p class="warn">${esc(ST.msg)}</p>` : ''}
     </div>`;
+    if (!romTried) ensureRom().then((r) => { if (r) rerender(); });
   }
   function teamSummary(team) {
     if (!team.length) return '<p class="dim">No Pokémon chosen yet.</p>';
@@ -216,9 +217,11 @@ const KBUI = (() => {
   function aiPreview(team, n) { return team.map((m, i) => [i, KEYS.reduce((a, k) => a + m.stats[k], 0)]).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]); }
   function launch(t1, t2) {
     const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
-    B.movePool = Object.values(D.moves).map((m) => ({ name: m.name, type: m.type.replace('_TYPE', ''), power: m.power, acc: m.acc ? Math.round(m.acc * 100 / 255) : 100, pp: m.pp }));
-    BT.B = B; BT.pending = [null, null]; BT.draft = [[], []]; BT.logShown = 0; BT.step = 0;
-    ST.screen = 'battle'; rerender();
+    B.movePool = Object.values(D.moves).map((m) => ({ name: m.name, type: m.type.replace('_TYPE', ''), power: m.power, acc: m.acc || 100, pp: m.pp }));
+    BT.B = B; BT.pending = [null, null]; BT.draft = [[], []]; BT.step = 0; BT.logPos = 0;
+    BT.view = snapshot(B); BT.view.act = B.sides.map((s) => s.active.map(() => -1));
+    ST.screen = 'battle';
+    ensureRom().then(() => { playNew(); const g = document.getElementById('gscene'); if (g && g.scrollIntoView) g.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   }
   function drawPreview(main) {
     const n = BT.fmt.pick, sides = BT.mode === 'local' ? [0, 1] : [BT.me];
@@ -242,42 +245,111 @@ const KBUI = (() => {
     else rerender();
   }
 
-  // ---------- battle screen ----------
-  function hpBar(m) {
-    const p = Math.max(0, m.hp / m.maxhp), c = p > .5 ? '#4cd17a' : p > .2 ? '#ffcc66' : '#ff6b6b';
-    return `<div class="hp"><div style="width:${(p * 100).toFixed(1)}%;background:${c}"></div></div>`;
+  // ---------- battle screen (Gen 1 style; sprites come from the player's own ROM) ----------
+  let ROM = null, romTried = false;
+  const TOKEN = new URLSearchParams(location.search).get('t') || '';
+  const romOk = (r) => r && r.length > 0x2C6445 + 40 && r[0x2C6445] === 1;
+  async function ensureRom() {
+    if (ROM || romTried) return ROM; romTried = true;
+    try { const be = window.parent !== window && window.parent.KestrelEditorBackend; if (be && be.rom) { const r = await be.rom(); if (romOk(r)) ROM = r; } } catch (e) {}
+    if (!ROM && TOKEN) { try { const r = await fetch('api/rom?t=' + TOKEN); if (r.ok) { const u = new Uint8Array(await r.arrayBuffer()); if (romOk(u)) ROM = u; } } catch (e) {} }
+    return ROM;
   }
+  function pickRom(input) {
+    const f = input.files && input.files[0]; if (!f) return;
+    f.arrayBuffer().then((b) => { const u = new Uint8Array(b); if (romOk(u)) { ROM = u; Gen1Pic.clear(); ST.msg = 'Sprites on.'; } else ST.msg = 'That file is not PureBlue / Kestrel Blue, so no sprites.'; rerender(); });
+  }
+  const sprite = (m, back) => (ROM && typeof Gen1Pic !== 'undefined' && m.spriteDex) ? Gen1Pic.dataUrl(ROM, m.spriteDex, back) : null;
+  const snapshot = (B) => ({ act: B.sides.map((s) => [...s.active]), hp: B.sides.map((s) => s.team.map((m) => m.hp)), gone: B.sides.map((s) => s.team.map((m) => m.hp <= 0)) });
   const typeChip = (t) => `<span class="ty" style="background:${TYPE_COLOR[t] || '#666'}">${cap(t)}</span>`;
-  const statusChip = (m) => m.status ? `<span class="st">${{ slp: 'SLP', par: 'PAR', psn: 'PSN', tox: 'TOX', brn: 'BRN', frz: 'FRZ' }[m.status]}</span>` : '';
-  function monCard(B, si, slot, showHp) {
-    const m = KBattle.monAt(B, si, slot);
-    if (!m) return `<div class="bmon empty">—</div>`;
-    const v = m.v || {};
-    const extra = [v.cnf > 0 ? 'confused' : '', v.sub ? 'substitute' : '', v.seed ? 'seeded' : '', v.hide ? 'out of reach' : '', ...Object.entries(m.boost || {}).filter(([, x]) => x).map(([k, x]) => `${k} ${x > 0 ? '+' : ''}${x}`)].filter(Boolean);
-    return `<div class="bmon ${m.hp <= 0 ? 'fainted' : ''}"><div class="row" style="margin:0;justify-content:space-between"><b>${esc(m.name)}</b><span class="dim">Lv${m.level}</span></div>
-      ${hpBar(m)}<div class="row" style="margin:2px 0;justify-content:space-between"><span>${m.types.filter((t, i, a) => t && a.indexOf(t) === i).map(typeChip).join('')} ${statusChip(m)}</span>
-      <span class="dim">${showHp ? `${m.hp}/${m.maxhp}` : `${Math.ceil(100 * m.hp / m.maxhp)}%`}</span></div>
-      ${extra.length ? `<div class="dim" style="font-size:12px">${esc(extra.join(' · '))}</div>` : ''}</div>`;
+  const STAT_TXT = { slp: 'SLP', par: 'PAR', psn: 'PSN', tox: 'PSN', brn: 'BRN', frz: 'FRZ' };
+  function infoBox(B, si, slot, mine) {
+    const V = BT.view, idx = V.act[si][slot]; if (idx === undefined || idx < 0) return '';
+    const m = B.sides[si].team[idx], hp = V.hp[si][idx], p = Math.max(0, hp / m.maxhp);
+    const st = !BT.playing && m.status ? `<span class="gst">${STAT_TXT[m.status]}</span>` : `<span class="glv">:L${m.level}</span>`;
+    return `<div class="ginfo ${mine ? 'mine' : 'foe'} n${B.sides[si].active.length} s${slot}" id="inf-${si}-${slot}">
+      <div class="gname">${esc(m.name)}</div><div class="gline">${st}</div>
+      <div class="ghp"><b>HP:</b><span class="gbar"><i id="hpb-${si}-${slot}" style="width:${(p * 100).toFixed(1)}%;background:${p > .5 ? '#3cb043' : p > .2 ? '#e0b000' : '#d02020'}"></i></span></div>
+      ${mine ? `<div class="gnum" id="hpn-${si}-${slot}">${hp}/ ${m.maxhp}</div>` : ''}</div>`;
   }
-  function balls(B, si) { return `<span class="balls">${B.sides[si].team.map((m) => `<i class="${m.hp > 0 ? (m.status ? 'sick' : 'ok') : 'out'}"></i>`).join('')}</span>`; }
+  function spriteEl(B, si, slot, mine) {
+    const V = BT.view, idx = V.act[si][slot]; if (idx === undefined || idx < 0) return '';
+    const m = B.sides[si].team[idx], url = sprite(m, mine), gone = V.gone[si][idx];
+    const n = B.sides[si].active.length;
+    return `<div class="gspr ${mine ? 'back' : 'front'} n${n} s${slot} ${gone ? 'gone' : ''}" id="spr-${si}-${slot}">
+      ${url ? `<img src="${url}" alt="">` : `<div class="gph">${esc(m.species)}</div>`}</div>`;
+  }
+  function sceneHTML(B) {
+    const me = BT.me, them = 1 - me, n = B.sides[0].active.length;
+    let h = '';
+    for (let s = 0; s < B.sides[them].active.length; s++) h += spriteEl(B, them, s, false) + infoBox(B, them, s, false);
+    for (let s = 0; s < B.sides[me].active.length; s++) h += spriteEl(B, me, s, true) + infoBox(B, me, s, true);
+    return h + `<div class="gballs foe">${balls(B, them)}</div><div class="gballs mine">${balls(B, me)}</div>`;
+  }
+  function balls(B, si) { return B.sides[si].team.map((m, i) => `<i class="${BT.view.gone[si][i] ? 'out' : (m.status && !BT.playing ? 'sick' : 'ok')}"></i>`).join(''); }
   function drawBattle(main) {
-    const B = BT.B, me = BT.me, them = 1 - me;
-    const side = (si, mine) => `<div class="bside"><div class="row" style="margin:0 0 4px"><b>${esc(B.sides[si].name)}</b> ${balls(B, si)}
-      ${Object.keys(B.sides[si].screens).map((k) => `<span class="st">${k === 'reflect' ? 'Reflect' : 'Light Screen'}</span>`).join('')}</div>
-      <div class="bactive">${B.sides[si].active.map((_, slot) => monCard(B, si, slot, mine)).join('')}</div></div>`;
+    const B = BT.B, me = BT.me;
     const lines = B.log.filter((x) => x.t === 'msg' || x.t === 'turn').map((x) => x.t === 'turn' ? `<div class="lt">Turn ${x.n}</div>` : `<div class="${x.cls || ''}">${esc(x.text)}</div>`).join('');
     const controls = BT.mode === 'local' ? [0, 1] : [me];
+    const last = BT.text || (B.over ? (B.winner < 0 ? 'Draw!' : `${B.sides[B.winner].name} won!`) : '');
     main.innerHTML = `<div class="panel bt">
       <div class="row" style="justify-content:space-between;margin-top:0"><b>${esc(BT.fmt.name)}</b><span class="dim">Turn ${B.turn}</span><button onclick="KBUI.quit()">${B.over ? 'Back' : 'Forfeit'}</button></div>
-      ${side(them, BT.mode === 'local')}${side(me, true)}
-      <div class="blog" id="blog">${lines}</div>
-      ${B.over ? `<div class="row"><b class="${B.winner === me || BT.mode === 'local' ? 'ok' : 'warn'}">${B.winner < 0 ? 'Draw!' : esc(B.sides[B.winner].name) + ' won!'}</b>
+      <div class="gwrap"><div class="gscene ${B.doubles ? 'dbl' : ''}" id="gscene">${sceneHTML(B)}</div>
+      <div class="gtext" id="gtext" onclick="KBUI.skip()">${esc(last)}</div></div>
+      ${!ROM ? `<p class="dim">No sprites yet: <label class="linkish">pick your Kestrel Blue / PureBlue game file<input type="file" accept=".gb,.gbc" style="display:none" onchange="KBUI.pickRom(this)"></label> to show the Pokémon (it stays on this device).</p>` : ''}
+      ${BT.playing ? '<p class="dim" style="text-align:center">Tap the text to speed up</p>' : B.over ? `<div class="row"><b class="${B.winner === me || BT.mode === 'local' ? 'ok' : 'warn'}">${B.winner < 0 ? 'Draw!' : esc(B.sides[B.winner].name) + ' won!'}</b>
         ${BT.mode !== 'online' ? '<button class="primary" onclick="KBUI.rematch()">Rematch</button>' : ''}<button onclick="KBUI.quit()">New battle</button></div>`
         : `<div class="bctl ${controls.length > 1 ? 'two' : ''}">${controls.map((si) => controlPanel(B, si)).join('')}</div>`}
+      <details class="glog"><summary>Battle log</summary><div class="blog" id="blog">${lines}</div></details>
       ${BT.netMsg ? `<p class="warn">${esc(BT.netMsg)}</p>` : ''}
     </div>`;
     const lg = main.querySelector('#blog'); if (lg) lg.scrollTop = lg.scrollHeight;
   }
+  // ----- playback of a turn's events -----
+  let skipFn = null, fast = false;
+  const sleep = (ms) => new Promise((r) => { const t = setTimeout(() => { skipFn = null; r(); }, fast ? Math.min(ms, 60) : ms); skipFn = () => { clearTimeout(t); skipFn = null; r(); }; });
+  function skip() { fast = true; if (skipFn) skipFn(); }
+  const el = (id) => document.getElementById(id);
+  const slotOf = (si, idx) => BT.view.act[si].indexOf(idx);
+  function pulse(id, cls, ms) { const e = el(id); if (!e) return Promise.resolve(); e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); return sleep(ms).then(() => e.classList.remove(cls)); }
+  function redrawScene() { const s = el('gscene'); if (s) s.innerHTML = sceneHTML(BT.B); }
+  async function animateHp(si, idx, to) {
+    const B = BT.B, m = B.sides[si].team[idx], from = BT.view.hp[si][idx], slot = slotOf(si, idx);
+    const steps = fast ? 1 : Math.min(24, Math.max(6, Math.abs(from - to)));
+    for (let k = 1; k <= steps; k++) {
+      const v = Math.round(from + (to - from) * k / steps), p = Math.max(0, v / m.maxhp);
+      const b = el(`hpb-${si}-${slot}`), n = el(`hpn-${si}-${slot}`);
+      if (b) { b.style.width = (p * 100).toFixed(1) + '%'; b.style.background = p > .5 ? '#3cb043' : p > .2 ? '#e0b000' : '#d02020'; }
+      if (n) n.textContent = `${v}/ ${m.maxhp}`;
+      await sleep(22);
+    }
+    BT.view.hp[si][idx] = to;
+  }
+  async function play(events) {
+    BT.playing = true; fast = false; BT.text = ''; rerender();
+    for (const e of events) {
+      if (!BT || !BT.B) return;
+      if (e.t === 'msg') { BT.text = e.text; const t = el('gtext'); if (t) t.textContent = e.text; await sleep(e.cls === 'win' ? 900 : 750); }
+      else if (e.t === 'switch') { BT.view.act[e.side][e.slot] = e.idx; BT.view.gone[e.side][e.idx] = false; redrawScene(); await pulse(`spr-${e.side}-${e.slot}`, 'enter', 380); }
+      else if (e.t === 'use') { const s = slotOf(e.side, e.idx); if (s >= 0) await pulse(`spr-${e.side}-${s}`, e.side === BT.me ? 'lunge-up' : 'lunge-down', 300); }
+      else if (e.t === 'hp') {
+        const s = slotOf(e.side, e.idx);
+        if (s < 0) { BT.view.hp[e.side][e.idx] = e.hp; continue; }
+        if (e.hit && e.hp < BT.view.hp[e.side][e.idx]) { const sc = el('gscene'); if (sc && !fast) { sc.classList.add('shake'); setTimeout(() => sc.classList.remove('shake'), 260); } await pulse(`spr-${e.side}-${s}`, 'blink', 420); }
+        await animateHp(e.side, e.idx, e.hp);
+      }
+      else if (e.t === 'faint') { const s = slotOf(e.side, e.idx); BT.view.gone[e.side][e.idx] = true; if (s >= 0) await pulse(`spr-${e.side}-${s}`, 'drop', 520); const sp = el(`spr-${e.side}-${s}`); if (sp) sp.classList.add('gone'); const inf = el(`inf-${e.side}-${s}`); if (inf) inf.style.visibility = 'hidden'; }
+    }
+    if (!BT || !BT.B) return;
+    BT.playing = false;
+    if (BT.needPlay) { BT.needPlay = false; return playNew(); }
+    BT.view = snapshot(BT.B); fast = false;
+    if (BT.B.over) BT.text = BT.B.winner < 0 ? 'Draw!' : `${BT.B.sides[BT.B.winner].name} won!`;
+    else if (BT.B.phase === 'replace') BT.text = 'Choose the next Pokémon!';
+    else { const m = KBattle.monAt(BT.B, BT.me, 0); BT.text = BT.mode === 'local' ? 'Choose your moves!' : (m && m.hp > 0 ? `What will ${m.name} do?` : ''); }
+    rerender();
+  }
+  function playNew() { const B = BT.B, ev = B.log.slice(BT.logPos); BT.logPos = B.log.length; return play(ev); }
   function controlPanel(B, si) {
     const reqs = KBattle.requests(B)[si];
     const head = `<div class="ctlhead">${esc(B.sides[si].name)}</div>`;
@@ -323,6 +395,7 @@ const KBUI = (() => {
   }
   function untarget() { BT.target = null; rerender(); }
   function choose(si, c) {
+    if (BT.playing) return;
     BT.target = null;
     const reqs = KBattle.requests(BT.B)[si];
     BT.draft[si].push(c);
@@ -343,11 +416,12 @@ const KBUI = (() => {
     if (!BT.pending[0] || !BT.pending[1]) return;
     const ch = BT.pending; BT.pending = [null, null]; BT.step++;
     KBattle.step(B, ch);
+    BT.needPlay = true;
     // auto-skip turns where the human has nothing to choose (e.g. only the computer replaces)
     const r2 = KBattle.requests(B);
     if (!B.over && BT.mode === 'ai' && !r2[0].length) tryStep();
     if (!B.over && BT.mode === 'local' && !r2[0].length && !r2[1].length) tryStep();
-    rerender();
+    if (BT.needPlay && !BT.playing) { BT.needPlay = false; playNew(); } else rerender();
   }
   function rematch() { const t = BT.teams; BT.seed = (Math.random() * 2 ** 32) >>> 0; BT.teams = t; beginPreviewOrBattle(); }
   function quit() {
@@ -422,6 +496,6 @@ const KBUI = (() => {
   function host() { const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 5; i++) c += cs[Math.floor(Math.random() * cs.length)]; connect(c, true); }
   function join() { const c = (document.getElementById('roomcode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 3) { ST.msg = 'Type the room code first.'; return rerender(); } ST.room = c; connect(c, false); }
 
-  return { render, set, togglePick, copyCode, start, prevPick, prevDone, choose, pickMove, untarget, undo, rematch, quit, host, join,
+  return { skip, pickRom, render, set, togglePick, copyCode, start, prevPick, prevDone, choose, pickMove, untarget, undo, rematch, quit, host, join,
     setRerender: (f) => { rerender = f; }, FORMATS, validate, fromSave, randomTeam, _state: () => ({ ST, BT }) };
 })();
