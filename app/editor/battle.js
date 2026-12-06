@@ -1,0 +1,427 @@
+// Kestrel battle tab (inside the Pokémon editor): rule sets, team building, and the battle screen.
+// Opponents: the computer, a second player on the same device (side by side), or a friend over the link relay (room code).
+'use strict';
+const KBUI = (() => {
+  const RELAY = (() => { try { return (window.parent !== window && window.parent.KESTREL_RELAY) || window.KESTREL_RELAY; } catch (e) { return ''; } })() || 'wss://kestrel-relay.chrisfost-kestrel.workers.dev';
+  const FORMATS = [
+    { id: 'anything', name: 'Anything Goes', desc: 'Singles. Any team, any level, legends welcome.' },
+    { id: 'onelegend', name: 'One legendary max', desc: 'Singles. At most one legendary or mythical (pack or Gen 1: Articuno, Zapdos, Moltres, Mewtwo, Mew).', maxLegends: 1 },
+    { id: 'nfe', name: 'Basic / NFE only', desc: 'Singles. Only Pokémon that can still evolve (basic or middle stage).', stage: 'nfe' },
+    { id: 'lc', name: 'Little Cup', desc: 'Singles at level 5. Only first-stage Pokémon that can evolve. One of each species.', stage: 'lc', level: 5, speciesClause: true },
+    { id: 'doubles', name: 'Doubles', desc: 'Two Pokémon out at a time. Earthquake, Surf and Explosion hit everyone nearby (your partner too); Rock Slide and Blizzard hit both foes.', doubles: true, min: 2 },
+    { id: 'vgc', name: 'VGC-style', desc: 'Doubles at level 50. Bring up to 6, pick 4 at team preview. One of each species, at most one box legend (like Lugia or Mewtwo), no mythicals.', doubles: true, level: 50, pick: 4, speciesClause: true, maxRestricted: 1, noMythical: true, min: 4 },
+  ];
+  const fmtById = (id) => FORMATS.find((f) => f.id === id) || FORMATS[0];
+  const N = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Gen 1 evolution stages (as in Red/Blue): first stage that can evolve, and middle stage
+  const LC = new Set('BULBASAUR CHARMANDER SQUIRTLE CATERPIE WEEDLE PIDGEY RATTATA SPEAROW EKANS PIKACHU SANDSHREW NIDORANF NIDORANM CLEFAIRY VULPIX JIGGLYPUFF ZUBAT ODDISH PARAS VENONAT DIGLETT MEOWTH PSYDUCK MANKEY GROWLITHE POLIWAG ABRA MACHOP BELLSPROUT TENTACOOL GEODUDE PONYTA SLOWPOKE MAGNEMITE DODUO SEEL GRIMER SHELLDER GASTLY DROWZEE KRABBY VOLTORB EXEGGCUTE CUBONE KOFFING RHYHORN HORSEA GOLDEEN STARYU MAGIKARP EEVEE OMANYTE KABUTO DRATINI'.split(' '));
+  const MID = new Set('IVYSAUR CHARMELEON WARTORTLE METAPOD KAKUNA PIDGEOTTO NIDORINA NIDORINO GLOOM POLIWHIRL KADABRA MACHOKE WEEPINBELL GRAVELER HAUNTER DRAGONAIR'.split(' '));
+  const GEN1_LEGEND = { ARTICUNO: 'sub', ZAPDOS: 'sub', MOLTRES: 'sub', MEWTWO: 'restricted', MEW: 'mythical' };
+  const KEYS = ['hp', 'atk', 'def', 'spd', 'spc'];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cap = (s) => String(s).charAt(0) + String(s).slice(1).toLowerCase();
+  const TYPE_COLOR = { NORMAL: '#a8a878', FIGHTING: '#c03028', FLYING: '#a890f0', POISON: '#a040a0', GROUND: '#e0c068', ROCK: '#b8a038', BUG: '#a8b820', GHOST: '#705898',
+    FIRE: '#f08030', WATER: '#6890f0', GRASS: '#78c850', ELECTRIC: '#f8d030', PSYCHIC: '#f85888', ICE: '#98d8d8', DRAGON: '#7038f8', TRI: '#9aa1b8' };
+
+  let D = null, S = null, ST = null; // ST: tab state
+  const defaults = () => ({ screen: 'setup', format: 'anything', opp: 'ai-normal', src: 'party', src2: 'random', size: 6, hack: false, picked: [], picked2: [], code: '', code2: '', room: '', msg: '' });
+
+  // ---------- teams ----------
+  function calcFromBase(base, lv, dv, se) {
+    const hpdv = ((dv.atk & 1) << 3) | ((dv.def & 1) << 2) | ((dv.spd & 1) << 1) | (dv.spc & 1);
+    const dvs = [hpdv, dv.atk, dv.def, dv.spd, dv.spc];
+    const o = {}; KEYS.forEach((k, i) => { o[k] = Math.min(999, Math.floor(((base[i] + dvs[i]) * 2 + Math.floor(Math.min(255, Math.ceil(Math.sqrt(se[k] || 0))) / 4)) * lv / 100) + (i === 0 ? lv + 10 : 5)); });
+    return o;
+  }
+  function stageOf(name, L) {
+    if (L) return L.evolves ? 'lc' : 'final';
+    const n = N(name); return LC.has(n) ? 'lc' : MID.has(n) ? 'mid' : 'final';
+  }
+  function moveInfo(id, ups) {
+    const d = D.moves[id]; if (!d) return null;
+    return { name: d.name, type: d.type.replace('_TYPE', ''), power: d.power, acc: d.acc ? Math.round(d.acc * 100 / 255) : 100, pp: Gen1Save.maxPP(D, id, ups || 0) || d.pp };
+  }
+  // save mon -> battle mon
+  function fromSave(m, hack) {
+    const L = Gen1Save.legendOf(m), sp = D.species[m.species];
+    if (!sp) return null;
+    const base = L ? L.gen1_base : sp.stats;
+    const typeIds = L ? L.gen1_type_ids : (hack && m.types ? m.types : sp.types);
+    const name = L ? L.name : sp.name;
+    const bm = { name: m.nick || name, species: name, dex: L ? L.natdex : sp.dex, level: m.level, types: typeIds.map((t) => (D.types[t] || 'NORMAL')),
+      base, dvs: m.dvs, statexp: m.statexp, baseSpd: base[3],
+      moves: m.moves.map((id, i) => id ? moveInfo(id, (m.ppups || [])[i]) : null).filter(Boolean),
+      legend: L ? L.class : (GEN1_LEGEND[N(name)] || null), stage: stageOf(name, L), pack: !!L, hack: !!hack };
+    bm.stats = (hack && m.stats) ? Object.fromEntries(KEYS.map((k, i) => [k, m.stats[i]])) : calcFromBase(base, m.level, m.dvs, m.statexp);
+    return bm;
+  }
+  function atLevel(bm, lv) { if (!lv || bm.level === lv) return bm; return { ...bm, level: lv, stats: calcFromBase(bm.base, lv, bm.dvs, bm.statexp) }; }
+  function saveMons() { // all of the player's own Pokémon: party then boxes
+    const out = []; S.party.forEach((m, i) => out.push({ m, where: 'Party', i }));
+    S.boxes.forEach((b, bi) => b.forEach((m, i) => out.push({ m, where: 'Box ' + (bi + 1), i })));
+    return out;
+  }
+  const GOOD_STATUS = ['THUNDER WAVE', 'SWORDS DANCE', 'REST', 'RECOVER', 'AMNESIA', 'HYPNOSIS', 'TOXIC', 'REFLECT', 'SLEEP POWDER', 'AGILITY', 'SUBSTITUTE', 'SOFTBOILED', 'LEECH SEED', 'STUN SPORE', 'GLARE'];
+  const COVER = ['EARTHQUAKE', 'ICE BEAM', 'THUNDERBOLT', 'BODY SLAM', 'PSYCHIC', 'ROCK SLIDE', 'SURF', 'BLIZZARD', 'FLAMETHROWER', 'DRILL PECK', 'SUBMISSION', 'HYPER BEAM', 'SLUDGE', 'MEGA DRAIN', 'DOUBLE-EDGE', 'SEISMIC TOSS'];
+  function randomTeam(fmt, size, rng) {
+    const lv = fmt.level || 50, dv = { atk: 15, def: 15, spd: 15, spc: 15 }, se = { hp: 65535, atk: 65535, def: 65535, spd: 65535, spc: 65535 };
+    const mvByName = {}; Object.entries(D.moves).forEach(([id, m]) => { mvByName[m.name] = +id; });
+    const pool = [];
+    Object.entries(D.species).forEach(([id, s]) => { if (/MISSINGNO/.test(s.name) || s.dex < 1 || s.dex > 151) return; pool.push({ id: +id, s, L: null }); });
+    Gen1Save.Pack.list.forEach((L) => pool.push({ id: L.sp, s: D.species[L.sp], L }));
+    const team = [], seen = new Set(); let legends = 0, restricted = 0;
+    const maxLeg = fmt.maxLegends ?? (fmt.stage ? 0 : 2);
+    for (let tries = 0; team.length < size && tries < 4000; tries++) {
+      const p = pool[rng.int(pool.length)]; const name = p.L ? p.L.name : p.s.name;
+      if (seen.has(N(name))) continue;
+      const leg = p.L ? p.L.class : GEN1_LEGEND[N(name)] || null;
+      const stage = stageOf(name, p.L);
+      if (fmt.stage === 'lc' && stage !== 'lc') continue;
+      if (fmt.stage === 'nfe' && stage === 'final') continue;
+      if (leg && (legends >= maxLeg || rng.next() < 0.6)) continue;
+      if (leg === 'restricted' && fmt.maxRestricted !== undefined && restricted >= fmt.maxRestricted) continue;
+      if (leg === 'mythical' && fmt.noMythical) continue;
+      const types = (p.L ? p.L.gen1_type_ids : p.s.types).map((t) => D.types[t]);
+      let moves;
+      if (p.L) moves = p.L.moveIds.slice(0, 4);
+      else {
+        const dmg = Object.entries(D.moves).filter(([id, m]) => m.power > 1 && types.includes(m.type.replace('_TYPE', '')) && !['SELFDESTRUCT', 'EXPLOSION', 'DREAM EATER', 'HYPER BEAM'].includes(m.name))
+          .sort((a, b) => b[1].power - a[1].power).slice(0, 4).map(([id]) => +id);
+        const l1 = (p.s.l1 || []).filter((x) => x && D.moves[x] && D.moves[x].power > 1);
+        moves = [];
+        const add = (id) => { if (id && !moves.includes(id) && moves.length < 4) moves.push(id); };
+        add(dmg[0] || l1[0]); add(dmg[1 + rng.int(Math.max(1, dmg.length - 1))]);
+        const cov = COVER.map((n) => mvByName[n]).filter((id) => id && !moves.includes(id) && !types.includes(D.moves[id].type.replace('_TYPE', '')));
+        add(cov[rng.int(cov.length)]);
+        const st = GOOD_STATUS.map((n) => mvByName[n]).filter(Boolean); add(st[rng.int(st.length)]);
+        while (moves.length < 4) add(cov[rng.int(cov.length)] || l1[rng.int(Math.max(1, l1.length))] || 33);
+      }
+      const m = { species: p.id, catch: p.L ? p.L.tag : p.s.catch, nick: name.slice(0, 10), level: lv, dvs: dv, statexp: se, moves, ppups: [3, 3, 3, 3] };
+      const bm = fromSave(m, false); bm.random = true;
+      team.push(bm); seen.add(N(name)); if (leg) legends++; if (leg === 'restricted') restricted++;
+    }
+    return team;
+  }
+  function validate(team, fmt, hack) {
+    const errs = [], min = fmt.min || 1;
+    if (team.length < min) errs.push(`${fmt.name} needs at least ${min} Pokémon (you have ${team.length}).`);
+    if (team.length > 6) errs.push('At most 6 Pokémon.');
+    const legs = team.filter((m) => m.legend);
+    if (fmt.maxLegends !== undefined && legs.length > fmt.maxLegends) errs.push(`At most ${fmt.maxLegends} legendary: you have ${legs.map((m) => m.species).join(', ')}.`);
+    if (fmt.maxRestricted !== undefined) { const r = team.filter((m) => m.legend === 'restricted'); if (r.length > fmt.maxRestricted) errs.push(`At most ${fmt.maxRestricted} box legend: you have ${r.map((m) => m.species).join(', ')}.`); }
+    if (fmt.noMythical) { const r = team.filter((m) => m.legend === 'mythical'); if (r.length) errs.push(`No mythicals: ${r.map((m) => m.species).join(', ')}.`); }
+    if (fmt.stage === 'lc') { const bad = team.filter((m) => m.stage !== 'lc'); if (bad.length) errs.push(`Little Cup is first-stage Pokémon that can evolve only: ${bad.map((m) => m.species).join(', ')} can't play.`); }
+    if (fmt.stage === 'nfe') { const bad = team.filter((m) => m.stage === 'final'); if (bad.length) errs.push(`Only Pokémon that can still evolve: ${bad.map((m) => m.species).join(', ')} can't play.`); }
+    if (fmt.speciesClause) { const seen = {}; for (const m of team) { const k = N(m.species); if (seen[k]) errs.push(`Only one ${m.species} allowed.`); seen[k] = 1; } }
+    if (!hack) {
+      for (const m of team) {
+        if (/MISSINGNO/.test(m.species)) errs.push(`${m.name} is a glitch Pokémon (turn on Hackmons to use it).`);
+        if (!m.moves.length) errs.push(`${m.name} has no moves.`);
+        const names = m.moves.map((x) => x.name); if (new Set(names).size !== names.length) errs.push(`${m.name} knows the same move twice (Hackmons only).`);
+      }
+    }
+    return errs;
+  }
+  const encodeTeam = (team) => btoa(unescape(encodeURIComponent(JSON.stringify({ v: 1, team }))));
+  function decodeTeam(code) {
+    try { const o = JSON.parse(decodeURIComponent(escape(atob(code.trim())))); if (!o || !Array.isArray(o.team)) throw 0; return o.team.slice(0, 6); } catch (e) { return null; }
+  }
+  // Build a side's team from the setup choices. which: 1 = me, 2 = second player / computer
+  function buildTeam(which) {
+    const fmt = fmtById(ST.format), src = which === 1 ? ST.src : ST.src2, size = Math.max(1, Math.min(6, +ST.size || 6));
+    let team = [];
+    if (src === 'party') team = S.party.map((m) => fromSave(m, ST.hack)).filter(Boolean);
+    else if (src === 'pick') { const all = saveMons(); team = (which === 1 ? ST.picked : ST.picked2).map((k) => all[k]).filter(Boolean).map((x) => fromSave(x.m, ST.hack)).filter(Boolean); }
+    else if (src === 'random') team = randomTeam(fmt, size, KBattle.rngFrom((Date.now() ^ (which * 7777)) >>> 0));
+    else if (src === 'code') team = decodeTeam(which === 1 ? ST.code : ST.code2) || [];
+    team = team.slice(0, 6).map((m) => atLevel(m, fmt.level));
+    if (src === 'party' && !fmt.pick) team = team.slice(0, size);
+    return team;
+  }
+
+  // ---------- setup screen ----------
+  function render(main, d, s) {
+    D = d; S = s; if (!ST) ST = defaults();
+    if (ST.screen === 'battle' && BT) return drawBattle(main);
+    if (ST.screen === 'preview' && BT) return drawPreview(main);
+    if (ST.screen === 'lobby') return drawLobby(main);
+    const fmt = fmtById(ST.format);
+    const all = saveMons();
+    const pickList = (key) => `<div class="pickgrid">${all.map((x, k) => { const L = Gen1Save.legendOf(x.m), sp = D.species[x.m.species]; const on = ST[key].indexOf(k);
+      return `<button class="pk ${on >= 0 ? 'on' : ''}" onclick="KBUI.togglePick('${key}',${k})">${on >= 0 ? `<b class="num">${on + 1}</b>` : ''}${esc(x.m.nick)} <small>${esc(L ? L.name : sp ? sp.name : '?')} Lv${x.m.level} · ${esc(x.where)}</small></button>`; }).join('')}</div>`;
+    const srcSel = (key, who) => `<select onchange="KBUI.set('${key}', this.value)">
+      ${[['party', who === 1 ? 'My party' : 'Party (this game)'], ['pick', 'Pick from party & boxes'], ['random', 'Random team'], ['code', 'Paste a team code']].map(([v, n]) => `<option value="${v}" ${ST[key] === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    let preview1 = []; try { preview1 = buildTeam(1); } catch (e) {}
+    const errs = ST.src === 'random' ? [] : validate(preview1, fmt, ST.hack);
+    const opp = ST.opp;
+    main.innerHTML = `<div class="panel bt">
+      <h3 style="margin-top:0">Battle</h3>
+      <div class="row">
+        <label class="f">Rules<select onchange="KBUI.set('format', this.value)">${FORMATS.map((f) => `<option value="${f.id}" ${f.id === ST.format ? 'selected' : ''}>${f.name}</option>`).join('')}</select></label>
+        <label class="f">Opponent<select onchange="KBUI.set('opp', this.value)">
+          ${[['ai-easy', 'Computer (easy)'], ['ai-normal', 'Computer (normal)'], ['ai-hard', 'Computer (hard)'], ['local', 'Two players on this device'], ['online', 'Online with a room code']].map(([v, n]) => `<option value="${v}" ${opp === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="f">Team size<select onchange="KBUI.set('size', +this.value)">${[1, 2, 3, 4, 5, 6].map((n) => `<option ${n === +ST.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>
+      <p class="dim">${esc(fmt.desc)}${fmt.level ? ` Everyone is set to level ${fmt.level} for this battle (your save isn't changed).` : ''}</p>
+      <label class="row"><input type="checkbox" ${ST.hack ? 'checked' : ''} onchange="KBUI.set('hack', this.checked)"> Hackmons <span class="dim">(keep edited stats and types, glitch Pokémon and repeat moves allowed; the format's rules still apply)</span></label>
+      <h4>${opp === 'local' ? 'Player 1 team' : 'Your team'}</h4>
+      <div class="row">${srcSel('src', 1)} ${ST.src === 'party' || ST.src === 'pick' ? `<button onclick="KBUI.copyCode()">Copy team code</button>` : ''}</div>
+      ${ST.src === 'pick' ? pickList('picked') : ''}
+      ${ST.src === 'code' ? `<textarea rows="2" style="width:100%" placeholder="Paste the team code from another phone or PC" oninput="ST_set('code', this.value)">${esc(ST.code)}</textarea>` : ''}
+      ${ST.src !== 'random' ? teamSummary(preview1) : '<p class="dim">A random team that fits the rules (level ' + (fmt.level || 50) + ', strong DVs and stat exp). Moves are picked by type, not checked against learnsets.</p>'}
+      ${opp === 'local' ? `<h4>Player 2 team</h4><div class="row">${srcSel('src2', 2)}</div>
+        ${ST.src2 === 'pick' ? pickList('picked2') : ''}
+        ${ST.src2 === 'code' ? `<textarea rows="2" style="width:100%" placeholder="Paste player 2's team code" oninput="ST_set('code2', this.value)">${esc(ST.code2)}</textarea>` : ''}` : ''}
+      ${opp.startsWith('ai') ? '<p class="dim">The computer gets a random team that fits the rules.</p>' : ''}
+      ${opp === 'online' ? `<div class="row"><button class="primary" onclick="KBUI.host()">Make a room</button> <span class="dim">or</span>
+        <input id="roomcode" placeholder="Room code" maxlength="8" style="width:110px;text-transform:uppercase" value="${esc(ST.room)}"> <button onclick="KBUI.join()">Join</button></div>
+        <p class="dim">Both players open Battle. One makes a room and reads the code to the other, who joins. The room maker's rules are used.</p>` : ''}
+      ${errs.length ? `<ul class="warn">${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+      ${opp !== 'online' ? `<div class="row"><button class="primary" onclick="KBUI.start()">Start battle</button></div>` : ''}
+      ${ST.msg ? `<p class="warn">${esc(ST.msg)}</p>` : ''}
+    </div>`;
+  }
+  function teamSummary(team) {
+    if (!team.length) return '<p class="dim">No Pokémon chosen yet.</p>';
+    return `<div class="tsum">${team.map((m) => `<span class="tm">${esc(m.name)} <small>${esc(m.species)} Lv${m.level}${m.legend ? ' ★' : ''}</small></span>`).join('')}</div>`;
+  }
+  window.ST_set = (k, v) => { ST[k] = v; };
+  function set(k, v) { ST[k] = v; ST.msg = ''; rerender(); }
+  function togglePick(key, k) { const a = ST[key], i = a.indexOf(k); if (i >= 0) a.splice(i, 1); else if (a.length < 6) a.push(k); rerender(); }
+  let rerender = () => {};
+  function copyCode() {
+    const code = encodeTeam(buildTeam(1));
+    (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(() => { ST.msg = 'Team code copied. Paste it on the other device (Paste a team code).'; rerender(); },
+      () => { ST.msg = ''; prompt('Copy this team code:', code); });
+  }
+
+  // ---------- running a battle ----------
+  let BT = null; // {B, mode:'ai'|'local'|'online', me, names, pending:[[],[]], teams, ai, net, preview}
+  function start() {
+    const fmt = fmtById(ST.format);
+    const t1 = buildTeam(1);
+    const e1 = validate(t1, fmt, ST.hack);
+    if (e1.length) { ST.msg = 'Fix your team first: ' + e1[0]; return rerender(); }
+    let t2, n2;
+    if (ST.opp === 'local') { t2 = buildTeam(2); n2 = 'Player 2'; const e2 = validate(t2, fmt, ST.hack); if (e2.length) { ST.msg = 'Player 2: ' + e2[0]; return rerender(); } }
+    else { t2 = randomTeam(fmt, Math.max(fmt.min || 1, Math.min(6, fmt.pick ? 6 : t1.length)), KBattle.rngFrom((Date.now() * 31) >>> 0)); n2 = 'Computer'; }
+    const mode = ST.opp === 'local' ? 'local' : 'ai';
+    BT = { mode, me: 0, ai: ST.opp.replace('ai-', ''), names: [ST.opp === 'local' ? 'Player 1' : (S.player_name || 'You'), n2], teams: [t1, t2], seed: (Math.random() * 2 ** 32) >>> 0, fmt };
+    beginPreviewOrBattle();
+  }
+  function beginPreviewOrBattle() {
+    if (BT.fmt.pick) { BT.order = [null, null]; ST.screen = 'preview'; if (BT.mode === 'ai') BT.order[1] = aiPreview(BT.teams[1], BT.fmt.pick); BT.sel = [[], []]; return rerender(); }
+    launch(BT.teams[0], BT.teams[1]);
+  }
+  function aiPreview(team, n) { return team.map((m, i) => [i, KEYS.reduce((a, k) => a + m.stats[k], 0)]).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]); }
+  function launch(t1, t2) {
+    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
+    B.movePool = Object.values(D.moves).map((m) => ({ name: m.name, type: m.type.replace('_TYPE', ''), power: m.power, acc: m.acc ? Math.round(m.acc * 100 / 255) : 100, pp: m.pp }));
+    BT.B = B; BT.pending = [null, null]; BT.draft = [[], []]; BT.logShown = 0; BT.step = 0;
+    ST.screen = 'battle'; rerender();
+  }
+  function drawPreview(main) {
+    const n = BT.fmt.pick, sides = BT.mode === 'local' ? [0, 1] : [BT.me];
+    main.innerHTML = `<div class="panel bt"><h3 style="margin-top:0">Team preview</h3><p class="dim">Pick ${n} in the order you want them (the first ${BT.fmt.doubles ? 'two lead' : 'one leads'}).</p>
+      ${sides.map((si) => `<h4>${esc(BT.names[si])}${BT.order[si] ? ' ✓ ready' : ''}</h4>
+        <div class="pickgrid">${BT.teams[si].map((m, i) => { const k = BT.sel[si].indexOf(i);
+          return `<button class="pk ${k >= 0 ? 'on' : ''}" ${BT.order[si] ? 'disabled' : ''} onclick="KBUI.prevPick(${si},${i})">${k >= 0 ? `<b class="num">${k + 1}</b>` : ''}${esc(m.name)} <small>${esc(m.species)} Lv${m.level} · ${m.types.map(cap).join('/')}</small></button>`; }).join('')}</div>
+        ${BT.order[si] ? '' : `<button class="primary" ${BT.sel[si].length === Math.min(n, BT.teams[si].length) ? '' : 'disabled'} onclick="KBUI.prevDone(${si})">Ready</button>`}`).join('')}
+      ${BT.mode === 'online' ? `<p class="dim">Your opponent's team: ${BT.teams[1 - BT.me].map((m) => esc(m.species)).join(', ')}</p>` : ''}
+      ${BT.mode !== 'local' ? `<p class="dim">${BT.order[1 - BT.me] ? 'Your opponent is ready.' : 'Waiting for your opponent to pick...'}</p>` : ''}
+      <button onclick="KBUI.quit()">Leave</button></div>`;
+  }
+  function prevPick(si, i) { const a = BT.sel[si], k = a.indexOf(i); if (k >= 0) a.splice(k, 1); else if (a.length < BT.fmt.pick) a.push(i); rerender(); }
+  function prevDone(si) {
+    BT.order[si] = [...BT.sel[si]];
+    if (BT.mode === 'online') send({ t: 'preview', order: BT.order[si] });
+    maybeFinishPreview();
+  }
+  function maybeFinishPreview() {
+    if (BT.order[0] && BT.order[1]) launch(BT.order[0].map((i) => BT.teams[0][i]), BT.order[1].map((i) => BT.teams[1][i]));
+    else rerender();
+  }
+
+  // ---------- battle screen ----------
+  function hpBar(m) {
+    const p = Math.max(0, m.hp / m.maxhp), c = p > .5 ? '#4cd17a' : p > .2 ? '#ffcc66' : '#ff6b6b';
+    return `<div class="hp"><div style="width:${(p * 100).toFixed(1)}%;background:${c}"></div></div>`;
+  }
+  const typeChip = (t) => `<span class="ty" style="background:${TYPE_COLOR[t] || '#666'}">${cap(t)}</span>`;
+  const statusChip = (m) => m.status ? `<span class="st">${{ slp: 'SLP', par: 'PAR', psn: 'PSN', tox: 'TOX', brn: 'BRN', frz: 'FRZ' }[m.status]}</span>` : '';
+  function monCard(B, si, slot, showHp) {
+    const m = KBattle.monAt(B, si, slot);
+    if (!m) return `<div class="bmon empty">—</div>`;
+    const v = m.v || {};
+    const extra = [v.cnf > 0 ? 'confused' : '', v.sub ? 'substitute' : '', v.seed ? 'seeded' : '', v.hide ? 'out of reach' : '', ...Object.entries(m.boost || {}).filter(([, x]) => x).map(([k, x]) => `${k} ${x > 0 ? '+' : ''}${x}`)].filter(Boolean);
+    return `<div class="bmon ${m.hp <= 0 ? 'fainted' : ''}"><div class="row" style="margin:0;justify-content:space-between"><b>${esc(m.name)}</b><span class="dim">Lv${m.level}</span></div>
+      ${hpBar(m)}<div class="row" style="margin:2px 0;justify-content:space-between"><span>${m.types.filter((t, i, a) => t && a.indexOf(t) === i).map(typeChip).join('')} ${statusChip(m)}</span>
+      <span class="dim">${showHp ? `${m.hp}/${m.maxhp}` : `${Math.ceil(100 * m.hp / m.maxhp)}%`}</span></div>
+      ${extra.length ? `<div class="dim" style="font-size:12px">${esc(extra.join(' · '))}</div>` : ''}</div>`;
+  }
+  function balls(B, si) { return `<span class="balls">${B.sides[si].team.map((m) => `<i class="${m.hp > 0 ? (m.status ? 'sick' : 'ok') : 'out'}"></i>`).join('')}</span>`; }
+  function drawBattle(main) {
+    const B = BT.B, me = BT.me, them = 1 - me;
+    const side = (si, mine) => `<div class="bside"><div class="row" style="margin:0 0 4px"><b>${esc(B.sides[si].name)}</b> ${balls(B, si)}
+      ${Object.keys(B.sides[si].screens).map((k) => `<span class="st">${k === 'reflect' ? 'Reflect' : 'Light Screen'}</span>`).join('')}</div>
+      <div class="bactive">${B.sides[si].active.map((_, slot) => monCard(B, si, slot, mine)).join('')}</div></div>`;
+    const lines = B.log.filter((x) => x.t === 'msg' || x.t === 'turn').map((x) => x.t === 'turn' ? `<div class="lt">Turn ${x.n}</div>` : `<div class="${x.cls || ''}">${esc(x.text)}</div>`).join('');
+    const controls = BT.mode === 'local' ? [0, 1] : [me];
+    main.innerHTML = `<div class="panel bt">
+      <div class="row" style="justify-content:space-between;margin-top:0"><b>${esc(BT.fmt.name)}</b><span class="dim">Turn ${B.turn}</span><button onclick="KBUI.quit()">${B.over ? 'Back' : 'Forfeit'}</button></div>
+      ${side(them, BT.mode === 'local')}${side(me, true)}
+      <div class="blog" id="blog">${lines}</div>
+      ${B.over ? `<div class="row"><b class="${B.winner === me || BT.mode === 'local' ? 'ok' : 'warn'}">${B.winner < 0 ? 'Draw!' : esc(B.sides[B.winner].name) + ' won!'}</b>
+        ${BT.mode !== 'online' ? '<button class="primary" onclick="KBUI.rematch()">Rematch</button>' : ''}<button onclick="KBUI.quit()">New battle</button></div>`
+        : `<div class="bctl ${controls.length > 1 ? 'two' : ''}">${controls.map((si) => controlPanel(B, si)).join('')}</div>`}
+      ${BT.netMsg ? `<p class="warn">${esc(BT.netMsg)}</p>` : ''}
+    </div>`;
+    const lg = main.querySelector('#blog'); if (lg) lg.scrollTop = lg.scrollHeight;
+  }
+  function controlPanel(B, si) {
+    const reqs = KBattle.requests(B)[si];
+    const head = `<div class="ctlhead">${esc(B.sides[si].name)}</div>`;
+    if (BT.pending[si]) return `<div class="ctl">${head}<p class="dim">${BT.mode === 'online' ? 'Waiting for your opponent...' : 'Ready. Waiting for the other player...'}</p>${BT.mode !== 'online' ? `<button onclick="KBUI.undo(${si})">Change</button>` : ''}</div>`;
+    if (!reqs.length) return `<div class="ctl">${head}<p class="dim">Nothing to do this turn.</p></div>`;
+    const draft = BT.draft[si], r = reqs[draft.length];
+    if (!r) return `<div class="ctl">${head}</div>`;
+    const taken = draft.filter((c) => c.kind === 'switch').map((c) => c.to);
+    const benchBtns = (label) => KBattle.bench(B, si).filter((i) => !taken.includes(i)).map((i) => { const m = B.sides[si].team[i];
+      return `<button class="sw" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'switch',to:${i}})">${label} ${esc(m.name)} <small>${m.hp}/${m.maxhp} ${m.status ? m.status.toUpperCase() : ''}</small></button>`; }).join('');
+    if (r.kind === 'replace') return `<div class="ctl">${head}<p>Choose who goes in${B.doubles ? ` (slot ${r.slot + 1})` : ''}:</p><div class="mvgrid">${benchBtns('Send')}</div></div>`;
+    const m = KBattle.monAt(B, si, r.slot);
+    if (r.kind === 'forced') return `<div class="ctl">${head}<p>${esc(m.name)} is busy this turn.</p><button class="primary" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'forced'})">Continue</button></div>`;
+    if (BT.target && BT.target.si === si) {
+      const mv = m.moves[BT.target.move];
+      const foes = B.sides[1 - si].active.map((ti, slot) => ({ slot, m: KBattle.monAt(B, 1 - si, slot) })).filter((x) => KBattle.alive(x.m));
+      const ally = B.sides[si].active.map((ti, slot) => ({ slot, m: KBattle.monAt(B, si, slot) })).filter((x) => KBattle.alive(x.m) && x.m !== m);
+      return `<div class="ctl">${head}<p>${esc(mv.name)}: pick a target</p><div class="mvgrid">
+        ${foes.map((x) => `<button onclick="KBUI.choose(${si},{slot:${r.slot},kind:'move',move:${BT.target.move},target:{side:${1 - si},slot:${x.slot}}})">${esc(x.m.name)} <small>foe</small></button>`).join('')}
+        ${ally.map((x) => `<button onclick="KBUI.choose(${si},{slot:${r.slot},kind:'move',move:${BT.target.move},target:{side:${si},slot:${x.slot}}})">${esc(x.m.name)} <small>partner</small></button>`).join('')}
+        </div><button onclick="KBUI.untarget()">Back</button></div>`;
+    }
+    const foes = B.sides[1 - si].active.map((ti, slot) => KBattle.monAt(B, 1 - si, slot)).filter(KBattle.alive);
+    const usable = KBattle.usableMoves(m);
+    const mvBtns = m.moves.map((mv, i) => {
+      const effs = foes.map((t) => KBattle.effectiveness(mv.type === 'TRI' ? '' : mv.type, t.types));
+      const e = KBattle.category(mv) === 'status' || !effs.length ? '' : Math.max(...effs) >= 2 ? '<b class="ok">super</b>' : Math.max(...effs) === 0 ? '<b class="warn">no effect</b>' : Math.max(...effs) < 1 ? '<span class="dim">weak</span>' : '';
+      return `<button class="mv" style="border-left:5px solid ${TYPE_COLOR[mv.type] || '#666'}" ${usable.includes(i) ? '' : 'disabled'} onclick="KBUI.pickMove(${si},${r.slot},${i})">
+        <span>${esc(mv.name)}</span><small>${cap(mv.type)} · ${KBattle.category(mv) === 'status' ? 'status' : (mv.power > 1 ? mv.power : '—')} · ${mv.pp}/${mv.maxpp} PP ${e}</small></button>`;
+    }).join('');
+    const struggle = !usable.length ? `<button class="mv" onclick="KBUI.choose(${si},{slot:${r.slot},kind:'move',move:-1})">STRUGGLE</button>` : '';
+    const canSwitch = !(m.v && m.v.trapped > 0);
+    return `<div class="ctl">${head}<p>What will <b>${esc(m.name)}</b> do?</p><div class="mvgrid">${mvBtns}${struggle}</div>
+      ${canSwitch && KBattle.bench(B, si).filter((i) => !taken.includes(i)).length ? `<details><summary>Switch</summary><div class="mvgrid">${benchBtns('Go')}</div></details>` : ''}
+      ${draft.length ? `<button onclick="KBUI.undo(${si})">Back</button>` : ''}</div>`;
+  }
+  function pickMove(si, slot, i) {
+    const B = BT.B, m = KBattle.monAt(B, si, slot), mv = m.moves[i];
+    const foes = B.sides[1 - si].active.filter((ti) => ti >= 0 && B.sides[1 - si].team[ti].hp > 0);
+    const ally = B.sides[si].active.filter((ti) => ti >= 0 && ti !== m.idx && B.sides[si].team[ti].hp > 0);
+    if (B.doubles && KBattle.targetKind(mv) === 'single' && foes.length + ally.length > 1) { BT.target = { si, move: i }; return rerender(); }
+    choose(si, { slot, kind: 'move', move: i, target: { side: 1 - si, slot: B.sides[1 - si].active.indexOf(foes[0]) } });
+  }
+  function untarget() { BT.target = null; rerender(); }
+  function choose(si, c) {
+    BT.target = null;
+    const reqs = KBattle.requests(BT.B)[si];
+    BT.draft[si].push(c);
+    if (BT.draft[si].length >= reqs.length) commit(si);
+    rerender();
+  }
+  function undo(si) { if (BT.mode === 'online' && BT.pending[si]) return; BT.pending[si] = null; BT.draft[si].pop(); rerender(); }
+  function commit(si) {
+    BT.pending[si] = BT.draft[si]; BT.draft[si] = [];
+    if (BT.mode === 'online') { send({ t: 'choice', step: BT.step, choices: BT.pending[si] }); tryStep(); return; }
+    if (BT.mode === 'ai') BT.pending[1] = KBattle.aiChoose(BT.B, 1, BT.ai);
+    tryStep();
+  }
+  function tryStep() {
+    const B = BT.B, reqs = KBattle.requests(B);
+    for (const si of [0, 1]) if (!BT.pending[si] && !reqs[si].length) BT.pending[si] = [];
+    if (BT.mode === 'ai' && !BT.pending[1]) BT.pending[1] = KBattle.aiChoose(B, 1, BT.ai);
+    if (!BT.pending[0] || !BT.pending[1]) return;
+    const ch = BT.pending; BT.pending = [null, null]; BT.step++;
+    KBattle.step(B, ch);
+    // auto-skip turns where the human has nothing to choose (e.g. only the computer replaces)
+    const r2 = KBattle.requests(B);
+    if (!B.over && BT.mode === 'ai' && !r2[0].length) tryStep();
+    if (!B.over && BT.mode === 'local' && !r2[0].length && !r2[1].length) tryStep();
+    rerender();
+  }
+  function rematch() { const t = BT.teams; BT.seed = (Math.random() * 2 ** 32) >>> 0; BT.teams = t; beginPreviewOrBattle(); }
+  function quit() {
+    if (BT && BT.mode === 'online') { try { send({ t: 'leave' }); BT.ws && BT.ws.close(); } catch (e) {} }
+    BT = null; ST.screen = 'setup'; rerender();
+  }
+
+  // ---------- online (link relay, lockstep) ----------
+  function drawLobby(main) {
+    main.innerHTML = `<div class="panel bt"><h3 style="margin-top:0">Online battle</h3>
+      ${NET.host ? `<p>Room code: <b style="font-size:28px;letter-spacing:3px">${esc(NET.code)}</b></p><p class="dim">Tell the other player this code. They choose Battle > Online with a room code > Join.</p>` : `<p>Joining room <b>${esc(NET.code)}</b>...</p>`}
+      <p>${esc(NET.status || '')}</p><button onclick="KBUI.quit()">Cancel</button></div>`;
+  }
+  let NET = {};
+  function send(o) { if (BT && BT.ws && BT.ws.readyState === 1) BT.ws.send(new TextEncoder().encode(JSON.stringify(o))); }
+  function connect(code, host) {
+    const fmt = fmtById(ST.format);
+    const team = buildTeam(1), errs = validate(team, fmt, ST.hack);
+    if (host && errs.length) { ST.msg = 'Fix your team first: ' + errs[0]; return rerender(); }
+    NET = { code, host, status: 'Connecting to the relay...', team };
+    BT = { mode: 'online', me: host ? 0 : 1, fmt, names: ['', ''], teams: [null, null], netMsg: '' };
+    ST.screen = 'lobby'; rerender();
+    let ws;
+    try { ws = new WebSocket(`${RELAY.replace(/\/$/, '')}/room/${code}?role=${host ? 'host' : 'join'}`); } catch (e) { NET.status = 'Could not reach the relay.'; return rerender(); }
+    ws.binaryType = 'arraybuffer'; BT.ws = ws;
+    ws.onopen = () => { NET.status = host ? 'Waiting for the other player to join...' : 'Connected. Waiting for the room...'; rerender(); };
+    ws.onerror = () => { NET.status = 'Connection problem with the relay.'; if (BT) BT.netMsg = NET.status; rerender(); };
+    ws.onclose = () => { if (BT && BT.mode === 'online' && !(BT.B && BT.B.over)) { BT.netMsg = 'Disconnected from the other player.'; NET.status = BT.netMsg; rerender(); } };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        let o; try { o = JSON.parse(ev.data); } catch (e) { return; }
+        if (o.type === 'error') { NET.status = o.message; if (BT) BT.netMsg = o.message; rerender(); }
+        if (o.type === 'peer' && o.state === 'joined') { NET.status = 'Connected! Swapping teams...'; send({ t: 'hello', v: 1, name: S.player_name || (host ? 'Host' : 'Guest'), team: NET.team, format: host ? ST.format : null, hack: ST.hack }); rerender(); }
+        if (o.type === 'peer' && o.state === 'left') { if (BT) BT.netMsg = 'The other player left.'; rerender(); }
+        return;
+      }
+      let o; try { o = JSON.parse(new TextDecoder().decode(ev.data)); } catch (e) { return; }
+      onNet(o);
+    };
+  }
+  function onNet(o) {
+    if (!BT || BT.mode !== 'online') return;
+    const host = NET.host;
+    if (o.t === 'hello' && host) {
+      const fmt = fmtById(ST.format), team = (o.team || []).slice(0, 6).map((m) => atLevel(m, fmt.level));
+      const errs = validate(team, fmt, ST.hack);
+      if (errs.length) { send({ t: 'reject', errors: errs, format: fmt.name }); NET.status = `${o.name}'s team doesn't fit ${fmt.name}: ${errs[0]}`; return rerender(); }
+      const seed = (Math.random() * 2 ** 32) >>> 0;
+      const start = { t: 'start', seed, format: ST.format, hack: ST.hack, names: [S.player_name || 'Host', o.name || 'Guest'], teams: [NET.team.map((m) => atLevel(m, fmt.level)), team] };
+      send(start); beginOnline(start);
+    } else if (o.t === 'reject') {
+      NET.status = `Your team doesn't fit the room's rules (${o.format}): ${(o.errors || [])[0] || ''}. Change your team and join again.`; rerender();
+    } else if (o.t === 'start' && !host) {
+      beginOnline(o);
+    } else if (o.t === 'preview') {
+      if (BT.order) { BT.order[1 - BT.me] = o.order; maybeFinishPreview(); } else BT.earlyPreview = o.order;
+    } else if (o.t === 'choice') {
+      (BT.inbox = BT.inbox || {})[o.step] = o.choices; pumpInbox();
+    } else if (o.t === 'leave') { BT.netMsg = 'The other player left the battle.'; rerender(); }
+  }
+  function beginOnline(st) {
+    BT.fmt = fmtById(st.format); BT.names = st.names; BT.teams = st.teams; BT.seed = st.seed >>> 0;
+    if (BT.fmt.pick) { BT.order = [null, null]; BT.sel = [[], []]; if (BT.earlyPreview) BT.order[1 - BT.me] = BT.earlyPreview; ST.screen = 'preview'; rerender(); }
+    else launch(BT.teams[0], BT.teams[1]);
+  }
+  function pumpInbox() {
+    if (!BT || !BT.B || !BT.inbox) return;
+    const c = BT.inbox[BT.step];
+    if (c !== undefined && !BT.pending[1 - BT.me]) { BT.pending[1 - BT.me] = c; delete BT.inbox[BT.step]; }
+    const before = BT.step; tryStep(); if (BT.step !== before) pumpInbox();
+  }
+  function host() { const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 5; i++) c += cs[Math.floor(Math.random() * cs.length)]; connect(c, true); }
+  function join() { const c = (document.getElementById('roomcode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 3) { ST.msg = 'Type the room code first.'; return rerender(); } ST.room = c; connect(c, false); }
+
+  return { render, set, togglePick, copyCode, start, prevPick, prevDone, choose, pickMove, untarget, undo, rematch, quit, host, join,
+    setRerender: (f) => { rerender = f; }, FORMATS, validate, fromSave, randomTeam, _state: () => ({ ST, BT }) };
+})();
