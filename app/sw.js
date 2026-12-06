@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Game files and saves live in IndexedDB, never here.
-const VERSION = 'kestrel-v18';
+const VERSION = 'kestrel-v19';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'zip.js', 'audio-worklet.js', 'kestrel-core.js', 'kestrel-core.wasm',
   'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'cheats/index.json', 'cheats/pureblue.cht', 'config.js',
   'editor/editor.html', 'editor/gen1save.js', 'editor/gen1layout.js',
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   // network first (so updates arrive), cache as the offline fallback
-  e.respondWith(fetch(e.request).then((r) => {
+  e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { // no-cache: always check GitHub for a newer file
     if (r.ok) { const copy = r.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true })));

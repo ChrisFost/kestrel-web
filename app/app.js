@@ -270,6 +270,9 @@ const Pad = {
   },
 };
 
+const APP_VERSION = 'v19 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
+
 // ------------------------------------------------------------------ link cable
 const Link = {
   ws: null, host: false, up: false, code: '',
@@ -1020,6 +1023,6 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $('#install-hint').classList.remove('hidden');
   await Library.render();
   if (!(await setting('setupShown', false)) && !(await DB.all('games')).length) { await setSetting('setupShown', true); Setup.open(); }
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
   document.addEventListener('touchstart', () => Audio.ctx && Audio.ctx.state !== 'running' && Audio.ctx.resume(), { passive: true });
 })();
