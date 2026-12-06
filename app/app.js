@@ -323,8 +323,29 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v28 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v29 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
+// A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
+const Updater = {
+  shown: false,
+  num: (v) => parseInt(String(v).replace(/\D+/g, ' ').trim().split(' ')[0] || '0', 10),
+  async check() {
+    if (this.shown || document.hidden) return;
+    try {
+      const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+      const j = await r.json(); if (this.num(j.v) <= this.num(APP_VERSION)) return;
+      this.shown = true;
+      const b = document.createElement('div'); b.id = 'update-bar';
+      b.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 6px);z-index:9999;background:#3a6fd8;color:#fff;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center;font:600 14px system-ui;box-shadow:0 4px 16px #0008';
+      b.innerHTML = `<span style="flex:1">Kestrel ${String(j.v).replace(/[<>&]/g, '')} is ready (you have ${APP_VERSION.split(' ')[0]}).</span><button style="background:#fff;color:#1b3f8f;border:0;border-radius:8px;padding:6px 12px;font-weight:700">Update</button><button aria-label="Later" style="background:none;border:0;color:#fff;font-size:18px">×</button>`;
+      b.children[1].onclick = async () => { try { await Player.flushSave(true); } catch (e) {} location.reload(); };
+      b.children[2].onclick = () => b.remove();
+      document.body.appendChild(b);
+    } catch (e) {}
+  },
+};
+document.addEventListener('visibilitychange', () => Updater.check());
+setInterval(() => Updater.check(), 10 * 60 * 1000); setTimeout(() => Updater.check(), 4000);
 
 // ------------------------------------------------------------------ link cable
 const Link = {

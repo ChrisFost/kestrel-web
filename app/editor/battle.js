@@ -69,6 +69,7 @@ const KBUI = (() => {
     const pool = [];
     Object.entries(D.species).forEach(([id, s]) => { if (/MISSINGNO/.test(s.name) || s.dex < 1 || s.dex > 151) return; pool.push({ id: +id, s, L: null }); });
     Gen1Save.Pack.list.forEach((L) => pool.push({ id: L.sp, s: D.species[L.sp], L }));
+    if (!pool.length) return [];
     const team = [], seen = new Set(); let legends = 0, restricted = 0;
     const maxLeg = fmt.maxLegends ?? (fmt.stage ? 0 : 2);
     for (let tries = 0; team.length < size && tries < 4000; tries++) {
@@ -271,11 +272,42 @@ const KBUI = (() => {
   let ROM = null, romTried = false;
   const TOKEN = new URLSearchParams(location.search).get('t') || '';
   const romOk = (r) => r && r.length > 0x2C6445 + 40 && r[0x2C6445] === 1;
+  // ROM from IndexedDB directly (same site as the app), so it works even when the app page around the editor is an older version
+  function idbRom() {
+    return new Promise((res) => {
+      if (!window.indexedDB) return res(null);
+      const rq = indexedDB.open('kestrel');
+      rq.onerror = () => res(null);
+      rq.onupgradeneeded = () => { try { rq.transaction.abort(); } catch (e) {} res(null); };
+      rq.onsuccess = () => {
+        const db = rq.result;
+        if (!db.objectStoreNames.contains('games') || !db.objectStoreNames.contains('roms')) { db.close(); return res(null); }
+        const g = db.transaction('games').objectStore('games').getAll();
+        g.onerror = () => { db.close(); res(null); };
+        g.onsuccess = async () => {
+          const games = (g.result || []).filter((x) => x.system !== 'gba' && (!x.size || x.size > 0x2C6445))
+            .sort((a, b) => (/kestrel/i.test(b.name) - /kestrel/i.test(a.name)) || ((b.played || 0) - (a.played || 0)));
+          for (const x of games) {
+            const r = await new Promise((ok) => { const q = db.transaction('roms').objectStore('roms').get(x.id); q.onsuccess = () => ok(q.result); q.onerror = () => ok(null); });
+            const u = r ? new Uint8Array(r) : null;
+            if (romOk(u)) { db.close(); return res(u); }
+          }
+          db.close(); res(null);
+        };
+      };
+    });
+  }
+  let romBusy = null;
   async function ensureRom() {
-    if (ROM || romTried) return ROM; romTried = true;
-    try { const be = window.parent !== window && window.parent.KestrelEditorBackend; if (be && be.rom) { const r = await be.rom(); if (romOk(r)) ROM = r; } } catch (e) {}
-    if (!ROM && TOKEN) { try { const r = await fetch('api/rom?t=' + TOKEN); if (r.ok) { const u = new Uint8Array(await r.arrayBuffer()); if (romOk(u)) ROM = u; } } catch (e) {} }
-    return ROM;
+    if (ROM) return ROM;
+    if (romBusy) return romBusy;
+    romBusy = (async () => {
+      try { const be = window.parent !== window && window.parent.KestrelEditorBackend; if (be && be.rom) { const r = await be.rom(); if (romOk(r)) ROM = new Uint8Array(r); } } catch (e) {}
+      if (!ROM) { try { const r = await idbRom(); if (r) ROM = r; } catch (e) {} }
+      if (!ROM && TOKEN) { try { const r = await fetch('api/rom?t=' + TOKEN); if (r.ok) { const u = new Uint8Array(await r.arrayBuffer()); if (romOk(u)) ROM = u; } } catch (e) {} }
+      romTried = true; romBusy = null; return ROM;
+    })();
+    return romBusy;
   }
   function pickRom(input) {
     const f = input.files && input.files[0]; if (!f) return;
