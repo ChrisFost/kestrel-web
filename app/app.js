@@ -270,7 +270,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v20 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v21 (Dec 6)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 
 // ------------------------------------------------------------------ link cable

@@ -46,6 +46,7 @@ public:
     size_t cheat_count() const { return gs_.size() + gg_.size(); }
     void link_receive(uint8_t type, uint8_t byte);
     void link_disconnected();
+    void link_master_now();
     const uint32_t* frame() const { return front_.data(); }
     bool cgb() const { return cgb_; }
     bool cgb_compat() const { return cgb_ && compat_; }
@@ -118,7 +119,7 @@ private:
     // ---- joypad / serial ----
     uint8_t p1_ = 0x30, buttons_ = 0;
     uint8_t sb_ = 0, sc_ = 0; int serial_cycles_ = 0;
-    LinkPort* link_ = nullptr; bool link_wait_reply_ = false; int link_pending_ = -1; uint64_t link_last_poll_ = 0;
+    LinkPort* link_ = nullptr; bool link_wait_reply_ = false; int link_pending_ = -1; uint64_t link_last_poll_ = 0; uint64_t link_master_due_ = 0;
     void serial_complete(uint8_t in);
 
     // ---- OAM DMA ----

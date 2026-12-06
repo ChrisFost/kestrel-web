@@ -77,7 +77,10 @@ void GameBoy::run_frame() {
     uint64_t limit = total_cycles + (uint64_t)17556 * (double_speed_ ? 2 : 1) + 200;
     while (!frame_done_ && total_cycles < limit) {
         step();
-        if (link_ && total_cycles - link_last_poll_ >= 32) { link_last_poll_ = total_cycles; link_->poll(*this); }
+        if (link_ && total_cycles - link_last_poll_ >= 32) {
+            link_last_poll_ = total_cycles; link_->poll(*this);
+            if (link_master_due_ && total_cycles >= link_master_due_) link_master_now();
+        }
     }
     apply_cheats();
     if (!frame_done_) {
@@ -145,15 +148,28 @@ void GameBoy::serial_complete(uint8_t in) {
     if_ |= 0x08;
 }
 
+// Over the internet both Game Boys can try to drive the clock at once (Pokémon's handshake does
+// exactly that), and each would then read the other's "I'm the master" byte. So the host (the
+// player who made the room) drives the clock; the joiner only starts a transfer itself after
+// holding an internal-clock transfer for half a second with nothing from the host.
+static constexpr uint64_t kJoinerMasterDelay = 17556ull * 30;
+
+void GameBoy::link_master_now() {
+    link_master_due_ = 0;
+    if (!link_ || !link_wait_reply_) return;
+    if (link_pending_ >= 0) { uint8_t in = (uint8_t)link_pending_; link_pending_ = -1; link_wait_reply_ = false; link_->send('R', sb_); serial_complete(in); }
+    else link_->send('M', sb_);
+}
+
 void GameBoy::link_receive(uint8_t type, uint8_t b) {
     if (type == 'R') {
-        if (link_wait_reply_) { link_wait_reply_ = false; serial_complete(b); }
+        if (link_wait_reply_ && !link_master_due_) { link_wait_reply_ = false; serial_complete(b); }
         return;
     }
     if (type != 'M') return;
     if (link_wait_reply_) {
-        // Both sides tried to be the clock master at once: the host keeps the role.
-        if (link_ && link_->is_host()) return;
+        if (link_ && link_->is_host()) return;     // both drove the clock at once: the host keeps the role
+        if (link_master_due_) { link_pending_ = b; return; } // joiner hasn't sent yet: answer when it arms as receiver
         link_wait_reply_ = false;
         link_->send('R', sb_);
         serial_complete(b);
@@ -164,7 +180,7 @@ void GameBoy::link_receive(uint8_t type, uint8_t b) {
 }
 
 void GameBoy::link_disconnected() {
-    link_pending_ = -1;
+    link_pending_ = -1; link_master_due_ = 0;
     if (link_wait_reply_) { link_wait_reply_ = false; serial_complete(0xFF); }
 }
 
@@ -358,14 +374,20 @@ void GameBoy::io_write(uint16_t a, uint8_t v) {
         sc_ = v & (cgb_ ? 0x83 : 0x81);
         if (link_ && link_->connected()) {
             serial_cycles_ = 0;
-            // A partner's byte that arrived before this side armed is answered first, also when this
-            // side now wants to drive the clock itself (else both sides would wait for each other).
-            if ((v & 0x80) && link_pending_ >= 0) {
-                uint8_t in = (uint8_t)link_pending_; link_pending_ = -1;
-                link_->send('R', sb_);
-                serial_complete(in);
+            const bool host = link_->is_host(), internal = (v & 0x81) == 0x81;
+            if ((v & 0x81) == 0x80) {
+                if (link_master_due_) { link_master_due_ = 0; link_wait_reply_ = false; } // joiner gave up driving: now a receiver
+                if (link_pending_ >= 0) { // the partner's byte arrived before this side armed
+                    uint8_t in = (uint8_t)link_pending_; link_pending_ = -1;
+                    link_->send('R', sb_);
+                    serial_complete(in);
+                }
+            } else if (internal && host) {
+                if (link_pending_ >= 0) { uint8_t in = (uint8_t)link_pending_; link_pending_ = -1; link_->send('R', sb_); serial_complete(in); }
+                else if (!link_wait_reply_) { link_->send('M', sb_); link_wait_reply_ = true; } // one byte in flight at a time
+            } else if (internal) {
+                if (!link_wait_reply_) { link_wait_reply_ = true; link_master_due_ = total_cycles + kJoinerMasterDelay; }
             }
-            else if ((v & 0x81) == 0x81) { link_->send('M', sb_); link_wait_reply_ = true; }
             return;
         }
         if ((v & 0x81) == 0x81) serial_cycles_ = (cgb_ && (v & 2)) ? 32 : 1024;
