@@ -63,6 +63,35 @@ const KBUI = (() => {
   }
   const GOOD_STATUS = ['THUNDER WAVE', 'SWORDS DANCE', 'REST', 'RECOVER', 'AMNESIA', 'HYPNOSIS', 'TOXIC', 'REFLECT', 'SLEEP POWDER', 'AGILITY', 'SUBSTITUTE', 'SOFTBOILED', 'LEECH SEED', 'STUN SPORE', 'GLARE'];
   const COVER = ['EARTHQUAKE', 'ICE BEAM', 'THUNDERBOLT', 'BODY SLAM', 'PSYCHIC', 'ROCK SLIDE', 'SURF', 'BLIZZARD', 'FLAMETHROWER', 'DRILL PECK', 'SUBMISSION', 'HYPER BEAM', 'SLUDGE', 'MEGA DRAIN', 'DOUBLE-EDGE', 'SEISMIC TOSS'];
+  // Random sets: varied picks, weighted toward the Pokémon's better attacking stat, and a stat booster that
+  // matches what most of its attacks use (Attack boosters for a physical set, Special boosters for a special one).
+  const BOOST_PHYS = ['SWORDS DANCE', 'SHARPEN', 'MEDITATE', 'BIDE'], BOOST_SPEC = ['AMNESIA', 'GROWTH', 'MEDITATE'];
+  const STATUS_ANY = ['THUNDER WAVE', 'REST', 'RECOVER', 'HYPNOSIS', 'TOXIC', 'REFLECT', 'LIGHT SCREEN', 'SLEEP POWDER', 'AGILITY', 'SUBSTITUTE', 'SOFTBOILED', 'LEECH SEED', 'STUN SPORE', 'GLARE', 'CONFUSE RAY', 'WITHDRAW', 'LOVELY KISS', 'SPORE', 'SING'];
+  const NO_RANDOM = ['SELFDESTRUCT', 'EXPLOSION', 'DREAM EATER', 'STRUGGLE', 'FISSURE', 'HORN DRILL', 'GUILLOTINE', 'SKY ATTACK'];
+  function pickMoves(sp, types, rng, byName) {
+    const split = !(D && D.game === 'PureBlue');
+    const cat = (id) => KBattle.catFor({ ...D.moves[id], type: D.moves[id].type.replace('_TYPE', '') }, split);
+    const st = sp.stats || [50, 50, 50, 50, 50], lean = st[1] > st[4] * 1.15 ? 'physical' : st[4] > st[1] * 1.15 ? 'special' : '';
+    const all = Object.entries(D.moves).map(([id, m]) => [+id, m]).filter(([, m]) => m.name && !NO_RANDOM.includes(m.name));
+    const attacks = all.filter(([, m]) => m.power >= 40);
+    const weight = (id, m) => { let w = Math.pow(m.power / 60, 1.5); if (lean && cat(id) === lean) w *= 2.5; else if (lean) w *= 0.5; if ((m.acc || 100) < 80) w *= 0.6; return w; };
+    const pick = (list) => { const tot = list.reduce((a, [id, m]) => a + weight(id, m), 0); let r = rng.next() * tot; for (const [id, m] of list) { r -= weight(id, m); if (r <= 0) return id; } return list.length ? list[list.length - 1][0] : 0; };
+    const moves = [], add = (id) => { if (id && !moves.includes(id) && moves.length < 4) moves.push(id); };
+    // 1-2 same-type attacks (one per type for dual types)
+    for (const t of [...new Set(types)]) add(pick(attacks.filter(([id, m]) => m.type.replace('_TYPE', '') === t && !moves.includes(id))));
+    // coverage: attacks of other types (sometimes two)
+    const cover = () => pick(attacks.filter(([id, m]) => !types.includes(m.type.replace('_TYPE', '')) && !moves.includes(id) && !moves.some((x) => D.moves[x].type === m.type)));
+    while (moves.length < 3) { const id = cover(); if (!id) break; add(id); }
+    // last slot: a matching booster, a status move, or one more attack
+    const used = moves.filter((id) => cat(id) !== 'status').map(cat), phys = used.filter((c) => c === 'physical').length, spec = used.length - phys;
+    const boostList = (phys > spec ? BOOST_PHYS : spec > phys ? BOOST_SPEC : []).map((n) => byName[n]).filter(Boolean);
+    const statusList = STATUS_ANY.map((n) => byName[n]).filter(Boolean);
+    const r = rng.next();
+    if (r < 0.35 && boostList.length) add(boostList[rng.int(boostList.length)]);
+    else if (r < 0.75 && statusList.length) add(statusList[rng.int(statusList.length)]);
+    while (moves.length < 4) { const id = cover() || pick(attacks.filter(([id]) => !moves.includes(id))); if (!id) break; add(id); }
+    return moves;
+  }
   function randomTeam(fmt, size, rng) {
     const lv = fmt.level || 50, dv = { atk: 15, def: 15, spd: 15, spc: 15 }, se = { hp: 65535, atk: 65535, def: 65535, spd: 65535, spc: 65535 };
     const mvByName = {}; Object.entries(D.moves).forEach(([id, m]) => { mvByName[m.name] = +id; });
@@ -85,18 +114,7 @@ const KBUI = (() => {
       const types = (p.L ? p.L.gen1_type_ids : p.s.types).map((t) => D.types[t]);
       let moves;
       if (p.L) moves = p.L.moveIds.slice(0, 4);
-      else {
-        const dmg = Object.entries(D.moves).filter(([id, m]) => m.power > 1 && types.includes(m.type.replace('_TYPE', '')) && !['SELFDESTRUCT', 'EXPLOSION', 'DREAM EATER', 'HYPER BEAM'].includes(m.name))
-          .sort((a, b) => b[1].power - a[1].power).slice(0, 4).map(([id]) => +id);
-        const l1 = (p.s.l1 || []).filter((x) => x && D.moves[x] && D.moves[x].power > 1);
-        moves = [];
-        const add = (id) => { if (id && !moves.includes(id) && moves.length < 4) moves.push(id); };
-        add(dmg[0] || l1[0]); add(dmg[1 + rng.int(Math.max(1, dmg.length - 1))]);
-        const cov = COVER.map((n) => mvByName[n]).filter((id) => id && !moves.includes(id) && !types.includes(D.moves[id].type.replace('_TYPE', '')));
-        add(cov[rng.int(cov.length)]);
-        const st = GOOD_STATUS.map((n) => mvByName[n]).filter(Boolean); add(st[rng.int(st.length)]);
-        while (moves.length < 4) add(cov[rng.int(cov.length)] || l1[rng.int(Math.max(1, l1.length))] || 33);
-      }
+      else moves = pickMoves(p.s, types, rng, mvByName);
       const m = { species: p.id, catch: p.L ? p.L.tag : p.s.catch, nick: name.slice(0, 10), level: lv, dvs: dv, statexp: se, moves, ppups: [3, 3, 3, 3] };
       const bm = fromSave(m, false); bm.random = true;
       team.push(bm); seen.add(N(name)); if (leg) legends++; if (leg === 'restricted') restricted++;
@@ -272,7 +290,7 @@ const KBUI = (() => {
   // ---------- battle screen (Gen 1 style; sprites come from the player's own ROM) ----------
   let ROM = null, romTried = false;
   const TOKEN = new URLSearchParams(location.search).get('t') || '';
-  const BATTLE_VER = 'v31';
+  const BATTLE_VER = 'v35';
   let romWhy = [];
   const romOk = (r, src) => {
     if (!r || !r.length) { if (src) romWhy.push(src + ': no file'); return false; }

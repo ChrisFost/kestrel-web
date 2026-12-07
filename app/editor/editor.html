@@ -157,6 +157,13 @@ if (typeof KBattle === 'undefined') {
 </script>
 <script>
 let D = null, S = null, PATH = null, TAB = 'trainer', BOX = 0;
+// PureBlue / Kestrel Blue renamed some moves in-game; the data comes with the original names, so show the game's names
+const PURE_NAMES = { 'RAZOR WIND': 'ROOST', 'SLAM': 'FILTHY SLAM', 'TAKE DOWN': 'HEAT RUSH', 'COUNTER': 'DRAIN PUNCH', 'CONSTRICT': 'SIPHON SNAG', 'KINESIS': 'FIREWALL', 'FURY SWIPES': 'DUST CLAW' };
+function pureNames(D) {
+  const rw = Object.values(D.moves || {}).find((m) => m.name === 'RAZOR WIND');
+  if (!rw || rw.power || !/FLYING/.test(rw.type)) return; // only PureRGB-based games (Razor Wind became Roost there)
+  for (const m of Object.values(D.moves)) if (PURE_NAMES[m.name]) m.name = PURE_NAMES[m.name];
+}
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const GROWTH = [[1,1,0,0,0],[3,4,10,0,30],[3,4,20,0,70],[6,5,-15,100,140],[4,5,0,0,0],[5,4,0,0,0]];
@@ -241,7 +248,7 @@ const Backend = (window.parent !== window && window.parent.KestrelEditorBackend)
 };
 let SAVE = null;
 async function init() {
-  try { D = await Backend.data(); Gen1Save.initPack(D); } catch (e) { return status('Kestrel is not running this game any more. Close this tab.', 'warn'); }
+  try { D = await Backend.data(); Gen1Save.initPack(D); pureNames(D); } catch (e) { return status('Kestrel is not running this game any more. Close this tab.', 'warn'); }
   if (!D || !D.species) return status('The editor works with Pokémon Red/Blue/PureRGB games only.', 'warn');
   $('#gamename').textContent = D.game ? '· ' + D.game : '';
   if (Backend.close) $('#btn-close').classList.remove('hidden');

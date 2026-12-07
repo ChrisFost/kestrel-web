@@ -98,7 +98,10 @@ const KBattle = (() => {
     'GROWTH': { self: { spc: 1 }, healFrac: 3 }, 'WITHDRAW': { self: { def: 1 }, healFrac: 3 }, 'DEFENSE CURL': { self: { def: 1 }, curl: 1 },
     'MEDITATE': { self: { atk: 1, spc: 1, spd: 1 } }, 'SHARPEN': { self: { atk: 1, acc: 1 } }, 'BIDE': { self: { atk: 1, def: 1 } },
     'TELEPORT': { self: {}, healFrac: 4 }, 'CONSTRICT': { siphon: 1 }, 'KINESIS': { firewall: 1, sec: ['brn', 30] },
-    'SELFDESTRUCT': { recoil: 2, missRecoil: 4 }, 'EXPLOSION': { recoil: 2, missRecoil: 4 },
+    'SELFDESTRUCT': { recoil: 2, missRecoil: 4 },
+    // the game's own names for renamed moves
+    'ROOST': { heal: 1 }, 'FILTHY SLAM': {}, 'HEAT RUSH': { heatRush: 1 }, 'DRAIN PUNCH': { drain: 1 }, 'SIPHON SNAG': { siphon: 1 },
+    'FIREWALL': { firewall: 1, sec: ['brn', 30] }, 'DUST CLAW': {}, 'EXPLOSION': { recoil: 2, missRecoil: 4 },
   };
   // doubles targeting
   const ALL_ADJ = new Set(['EARTHQUAKE', 'SURF', 'SELFDESTRUCT', 'EXPLOSION']);
@@ -106,7 +109,8 @@ const KBattle = (() => {
   const fxOf = (m) => (!(CUR && CUR.pure === false) && m.name in PFX ? PFX[m.name] : FX[m.name]) || {};
   const isSelfMove = (m) => { const f = fxOf(m); return !!(f.self || f.heal || f.rest || f.screen || f.sub || f.mist || f.focus || f.splash || f.conversion || f.haze || f.metronome || f.bide); };
   const targetKind = (m) => ALL_ADJ.has(m.name) ? 'alladj' : ALL_FOES.has(m.name) ? 'allfoes' : isSelfMove(m) ? 'self' : 'single';
-  const CLASSIC_SPECIAL = new Set(['FIRE', 'WATER', 'GRASS', 'ELECTRIC', 'PSYCHIC', 'ICE', 'DRAGON']);
+  const CLASSIC_SPECIAL = new Set(['FIRE', 'WATER', 'GRASS', 'ELECTRIC', 'PSYCHIC', 'ICE', 'DRAGON', 'TRI', 'MAGMA', 'FLOATING']);
+  const catFor = (m, split) => !m.power && !fxOf(m).fixed && !fxOf(m).ohko ? 'status' : (split === false ? CLASSIC_SPECIAL.has(normType(m.type)) : SPECIAL.has(m.name)) ? 'special' : 'physical';
   const category = (m) => !m.power && !fxOf(m).fixed && !fxOf(m).ohko ? 'status'
     : (CUR && CUR.split === false ? CLASSIC_SPECIAL.has(m.type) : SPECIAL.has(m.name)) ? 'special' : 'physical';
 
@@ -660,6 +664,6 @@ const KBattle = (() => {
     return v;
   }
 
-  return { describe, create, step, requests, bench, usableMoves, aiChoose, monAt, effectiveness, category, targetKind, normType, fxOf, alive, estDamagePct, rngFrom };
+  return { describe, catFor, create, step, requests, bench, usableMoves, aiChoose, monAt, effectiveness, category, targetKind, normType, fxOf, alive, estDamagePct, rngFrom };
 })();
 if (typeof module !== 'undefined') module.exports = KBattle;
