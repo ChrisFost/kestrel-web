@@ -8,6 +8,7 @@
 #include <vector>
 #include "../../src/gb/gb.h"
 #include "../../src/gba/gba.h"
+#include "../../src/common/rewind.h"
 #include "../../src/gb/name_typer.h"
 #include "../../src/gb/gen1_assist.h"
 
@@ -40,9 +41,8 @@ bool g_assist_on = false;
 std::string g_json;
 std::vector<uint32_t> g_map_rgba;
 // rewind: one snapshot every 8 frames, about 40 seconds
-std::deque<std::vector<uint8_t>> g_rewind;
+RewindBuffer g_rewind(300);
 int g_rewind_tick = 0;
-const size_t kRewindMax = 300;
 
 }
 
@@ -76,6 +76,52 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
     g_rewind.clear();
     return 1;
 }
+
+// ---------------- GBA link play over the internet ("netplay") ----------------
+// Each phone runs BOTH linked GBAs from identical starting states; only button presses travel between phones.
+// Player 0 (the room's host) is the link parent. g_gba stays "my" game (screen, sound, battery save).
+std::unique_ptr<gba::GBA> g_np_peer;
+gba::LinkCable g_np_cable;
+int g_np_me = -1;
+
+// g_buf = [my ROM][my state][peer ROM][peer state]; T = host's Unix time (RTC for both games)
+EMSCRIPTEN_KEEPALIVE int k_np_begin(int me, int my_rom, int my_state, int peer_rom, int peer_state, double T) {
+    if (!g_gba) return 0;
+    size_t o = 0; std::string err;
+    std::vector<uint8_t> r1(g_buf.begin(), g_buf.begin() + my_rom); o += my_rom;
+    std::vector<uint8_t> s1(g_buf.begin() + o, g_buf.begin() + o + my_state); o += my_state;
+    std::vector<uint8_t> r2(g_buf.begin() + o, g_buf.begin() + o + peer_rom); o += peer_rom;
+    std::vector<uint8_t> s2(g_buf.begin() + o, g_buf.begin() + o + peer_state);
+    // both phones build both games the same way: built-in BIOS, no cheats, clock from the host's time
+    std::unique_ptr<gba::GBA> mine(new gba::GBA()), peer(new gba::GBA());
+    if (!mine->load(std::move(r1), nullptr, &err) || !mine->load_state(s1)) return -1;
+    if (!peer->load(std::move(r2), nullptr, &err) || !peer->load_state(s2)) return -2;
+    for (auto* g : {mine.get(), peer.get()}) { g->set_sample_rate(48000); g->set_rtc_emulated((int64_t)T - (int64_t)(g->total_cycles >> 24)); }
+    mine->save_dirty = false;
+    g_gba = std::move(mine); g_np_peer = std::move(peer); g_np_me = me ? 1 : 0;
+    g_np_cable = gba::LinkCable();
+    g_np_cable.port[g_np_me] = g_gba.get(); g_np_cable.port[1 - g_np_me] = g_np_peer.get();
+    g_gba->link_attach(&g_np_cable, g_np_me); g_np_peer->link_attach(&g_np_cable, 1 - g_np_me);
+    g_rewind.clear();
+    return 1;
+}
+// one frame of both games; k0/k1 = buttons of player 0 / player 1
+EMSCRIPTEN_KEEPALIVE void k_np_frame(int k0, int k1) {
+    if (!g_np_peer) return;
+    gba::GBA* p0 = g_np_cable.port[0]; gba::GBA* p1 = g_np_cable.port[1];
+    p0->set_keys((uint16_t)k0); p1->set_keys((uint16_t)k1);
+    bool d0 = false, d1 = false;
+    for (int guard = 0; !(d0 && d1) && guard < 20000; guard++) { if (!d0) d0 = p0->run_cycles(128); if (!d1) d1 = p1->run_cycles(128); }
+    g_np_peer->samples().clear();
+}
+EMSCRIPTEN_KEEPALIVE uint32_t k_np_hash() { return g_np_peer ? (g_np_cable.port[0]->sync_hash() * 31u) ^ g_np_cable.port[1]->sync_hash() : 0; }
+// leave link play: my game keeps running from where it is, alone again
+EMSCRIPTEN_KEEPALIVE void k_np_end() {
+    if (!g_gba) return;
+    g_gba->link_attach(nullptr, 0); g_gba->set_rtc_emulated(-1);
+    g_np_peer.reset(); g_np_me = -1; g_np_cable = gba::LinkCable(); g_rewind.clear();
+}
+EMSCRIPTEN_KEEPALIVE int k_np_active() { return g_np_peer ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE void k_set_rate(int hz) {
     if (g_gba) g_gba->set_sample_rate(hz);
@@ -112,14 +158,14 @@ EMSCRIPTEN_KEEPALIVE void k_run_frame() {
     if (!g_link.up && ++g_rewind_tick >= 8) {
         g_rewind_tick = 0;
         auto st = g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
-        if (!st.empty()) { g_rewind.push_back(std::move(st)); if (g_rewind.size() > kRewindMax) g_rewind.pop_front(); }
+        if (!st.empty()) g_rewind.push(std::move(st));
     }
 }
 
 // Rewind one step (about 8 frames). Returns the steps left, or -1 when there is no history.
 EMSCRIPTEN_KEEPALIVE int k_rewind_step() {
-    if (g_rewind.empty() || g_link.up) return -1;
-    auto st = std::move(g_rewind.back()); g_rewind.pop_back();
+    if (!g_rewind.size() || g_link.up) return -1;
+    auto st = g_rewind.pop();
     if (g_gba) g_gba->load_state(st); else if (g_gb) g_gb->load_state(st);
     if (g_gba) { g_gba->run_frame(); g_gba->samples().clear(); }
     else if (g_gb) { g_gb->set_buttons(0); g_gb->run_frame(); g_gb->apu.samples().clear(); if (g_assist_on) g_assist.update(*g_gb); }
@@ -201,8 +247,8 @@ EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_gba ? g_gba->peek8((uint32_t)a
 EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
 
 // cheats (GB/GBC GameShark / Game Genie)
-EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { return g_gb ? g_gb->add_cheat_code(code) : 0; }
-EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); }
+EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { return g_gba ? g_gba->add_cheat_code(code) : g_gb ? g_gb->add_cheat_code(code) : 0; }
+EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); if (g_gba) g_gba->clear_cheats(); }
 
 // link cable (GB/GBC)
 EMSCRIPTEN_KEEPALIVE void k_link_state(int up, int host) {

@@ -3,6 +3,7 @@
 #include "gba.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -288,6 +289,14 @@ uint8_t GBA::io_read8(uint32_t a) {
         return v;
     }
     case 0x05: return io_[5];
+    case 0x128: {
+        uint8_t v = io_[0x128];
+        if (((io16(0x128) >> 12) & 3) == 2) { // multiplayer: bit 2 = SI (0 parent, 1 child), bit 3 = SD (1 all GBAs ready)
+            v &= ~0x0C;
+            if (cable_ && cable_->players() > 1) v |= (link_id_ ? 4 : 0) | 8;
+        }
+        return v;
+    }
     case 0x06: return (uint8_t)line_;
     case 0x07: return 0;
     case 0x100: case 0x104: case 0x108: case 0x10C: return timer_counter((off - 0x100) >> 2) & 0xFF;
@@ -341,7 +350,9 @@ void GBA::io_write8(uint32_t a, uint8_t v) {
         return;
     }
     case 0x103: case 0x107: case 0x10B: case 0x10F: return;
-    case 0x128: io_[0x128] = (io_[0x128] & 0x80) | (v & 0x7F); if (v & 0x80) { io_[0x128] |= 0x80; sio_start(); } return;
+    case 0x128:
+        if (sio_pending_) { io_[0x128] = (io_[0x128] & 0x80) | (v & 0x7F); return; } // transfer in flight: start bit stays busy
+        io_[0x128] = (io_[0x128] & 0x80) | (v & 0x7F); if (v & 0x80) { io_[0x128] |= 0x80; sio_start(); } return;
     case 0x130: case 0x131: return;
     case 0x132: case 0x133: io_[off] = v; check_keypad_irq(); return;
     case 0x200: ie_ = (ie_ & 0xFF00) | v; return;
@@ -366,17 +377,41 @@ void GBA::io_write8(uint32_t a, uint8_t v) {
 }
 
 void GBA::sio_start() {
-    // No link partner: transfers complete at once and read back "nobody there".
     uint16_t cnt = io16(0x128), rcnt = io16(0x134);
     if (rcnt & 0x8000) { io_[0x128] &= 0x7F; return; }
     int mode = (cnt >> 12) & 3;
-    if (mode == 2) { // multiplayer
+    if (mode == 2 && cable_ && cable_->players() > 1) {
+        // linked multiplayer: only the parent starts transfers; children just keep their send word ready
+        if (link_id_ != 0) { io_[0x128] &= 0x7F; return; }
+        uint16_t w[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+        for (int i = 0; i < 4; i++) if (cable_->port[i]) w[i] = cable_->port[i]->io16(0x12A);
+        // 115200 baud (the speed link games use): start + 16 data + stop bits per player, plus a little gap
+        static const int kBitCycles[4] = {1747, 437, 291, 146};
+        int cyc = kBitCycles[cnt & 3] * 18 * cable_->players() + 64;
+        for (auto* p : cable_->port) if (p) p->link_receive(w, cyc);
+        return;
+    }
+    // No link partner: transfers complete at once and read back "nobody there".
+    if (mode == 2) {
         set_io16(0x120, io16(0x12A)); set_io16(0x122, 0xFFFF); set_io16(0x124, 0xFFFF); set_io16(0x126, 0xFFFF);
         io_[0x128] = (io_[0x128] & ~0x30) | 0x00; // id 0 (master), no error bit
     } else if (mode == 1) { set_io16(0x120, 0xFFFF); set_io16(0x122, 0xFFFF); }
     else { set_io16(0x12A, 0xFF); }
     io_[0x128] &= 0x7F;
     if (cnt & 0x4000) raise_irq(7);
+}
+
+void GBA::link_receive(const uint16_t words[4], int cycles) {
+    for (int i = 0; i < 4; i++) sio_words_[i] = words[i];
+    io_[0x128] |= 0x80;              // busy on every GBA while the bits are on the wire
+    sio_pending_ = cycles;
+}
+
+void GBA::sio_complete() {
+    sio_pending_ = 0;
+    for (int i = 0; i < 4; i++) set_io16(0x120 + 2 * i, sio_words_[i]);
+    io_[0x128] = (uint8_t)((io_[0x128] & ~0xB0) | (link_id_ << 4)); // not busy, multiplayer id, no error
+    if (io16(0x128) & 0x4000) raise_irq(7);
 }
 
 // ---------------------------------------------------------------- timers
@@ -590,8 +625,9 @@ void GBA::load_save_data(const std::vector<uint8_t>& d) {
 static uint8_t bcd(int v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
 
 void GBA::rtc_latch_time() {
-    time_t now = time(nullptr) + rtc_offset_;
-    struct tm t; localtime_r(&now, &t);
+    struct tm t;
+    if (rtc_fixed_base_ >= 0) { time_t now = (time_t)(rtc_fixed_base_ + (int64_t)(total_cycles >> 24) + rtc_offset_); gmtime_r(&now, &t); }
+    else { time_t now = time(nullptr) + rtc_offset_; localtime_r(&now, &t); }
     rtc_buf_[0] = bcd(t.tm_year % 100); rtc_buf_[1] = bcd(t.tm_mon + 1); rtc_buf_[2] = bcd(t.tm_mday);
     rtc_buf_[3] = bcd(t.tm_wday);
     int h = t.tm_hour;
@@ -607,13 +643,14 @@ void GBA::rtc_command_done() {
     int c = (rtc_cmd_ >> 1) & 7;
     if (c == 1) rtc_status_ = (rtc_buf_[0] & 0x6A) | 0x00;
     else if (c == 2 || c == 3) {
-        time_t now = time(nullptr);
-        struct tm t; localtime_r(&now, &t);
+        bool fixed = rtc_fixed_base_ >= 0;
+        time_t now = fixed ? (time_t)(rtc_fixed_base_ + (int64_t)(total_cycles >> 24)) : time(nullptr);
+        struct tm t; if (fixed) gmtime_r(&now, &t); else localtime_r(&now, &t);
         int i = 0;
         if (c == 2) { t.tm_year = 100 + unbcd(rtc_buf_[0]); t.tm_mon = unbcd(rtc_buf_[1] & 0x1F) - 1; t.tm_mday = unbcd(rtc_buf_[2] & 0x3F); i = 4; }
         t.tm_hour = unbcd(rtc_buf_[i] & 0x3F); t.tm_min = unbcd(rtc_buf_[i + 1] & 0x7F); t.tm_sec = unbcd(rtc_buf_[i + 2] & 0x7F);
         t.tm_isdst = -1;
-        rtc_offset_ = (int64_t)mktime(&t) - (int64_t)now;
+        rtc_offset_ = (int64_t)(fixed ? timegm(&t) : mktime(&t)) - (int64_t)now;
     }
 }
 
@@ -680,29 +717,27 @@ uint8_t GBA::gpio_read(uint32_t o) {
 
 // ---------------------------------------------------------------- BIOS functions (HLE)
 
-static int32_t bios_arctan(int32_t i) {
-    int32_t a = -((i * i) >> 14);
-    int32_t b = ((0xA9 * a) >> 14) + 0x390;
-    b = ((b * a) >> 14) + 0x91C;
-    b = ((b * a) >> 14) + 0xFB6;
-    b = ((b * a) >> 14) + 0x16AA;
-    b = ((b * a) >> 14) + 0x2081;
-    b = ((b * a) >> 14) + 0x3651;
-    b = ((b * a) >> 14) + 0xA2F9;
-    return (i * b) >> 16;
+// 32-bit wrapping multiply, as the ARM MUL the real BIOS uses
+static inline int32_t m32(int32_t a, int32_t b) { return (int32_t)((uint32_t)a * (uint32_t)b); }
+static int32_t bios_arctan(int32_t i, int32_t* r1 = nullptr, int32_t* r3 = nullptr) {
+    int32_t a = -(m32(i, i) >> 14);
+    int32_t b = (m32(0xA9, a) >> 14) + 0x390;
+    for (int32_t k : {0x91C, 0xFB6, 0x16AA, 0x2081, 0x3651, 0xA2F9}) b = (m32(b, a) >> 14) + k;
+    if (r1) *r1 = a;
+    if (r3) *r3 = b;
+    return m32(i, b) >> 16;
 }
-
 static uint32_t bios_arctan2(int32_t x, int32_t y) {
     if (!y) return x >= 0 ? 0 : 0x8000;
     if (!x) return y >= 0 ? 0x4000 : 0xC000;
     if (y >= 0) {
-        if (x >= 0) { if (x >= y) return bios_arctan((y << 14) / x); }
-        else if (-x >= y) return bios_arctan((y << 14) / x) + 0x8000;
-        return 0x4000 - bios_arctan((x << 14) / y);
+        if (x >= 0) { if (x >= y) return bios_arctan((int32_t)((uint32_t)y << 14) / x); }
+        else if (-x >= y) return bios_arctan((int32_t)((uint32_t)y << 14) / x) + 0x8000;
+        return 0x4000 - bios_arctan((int32_t)((uint32_t)x << 14) / y);
     }
-    if (x <= 0) { if (-x > -y) return bios_arctan((y << 14) / x) + 0x8000; }
-    else if (x >= -y) return bios_arctan((y << 14) / x) + 0x10000;
-    return 0xC000 - bios_arctan((x << 14) / y);
+    if (x <= 0) { if (-x > -y) return bios_arctan((int32_t)((uint32_t)y << 14) / x) + 0x8000; }
+    else if (x >= -y) return bios_arctan((int32_t)((uint32_t)y << 14) / x) + 0x10000;
+    return 0xC000 - bios_arctan((int32_t)((uint32_t)x << 14) / y);
 }
 
 static int16_t sin_fx(int angle8) { return (int16_t)lround(std::sin(angle8 * 2 * M_PI / 256.0) * 16384.0); }
@@ -775,8 +810,8 @@ void GBA::swi(uint32_t n) {
         r_[0] = res;
         break;
     }
-    case 0x09: r_[0] = (uint32_t)bios_arctan((int32_t)(int16_t)r_[0]) & 0xFFFF; break;
-    case 0x0A: r_[0] = bios_arctan2((int32_t)(int16_t)r_[0], (int32_t)(int16_t)r_[1]) & 0xFFFF; r_[3] = 0x170; break;
+    case 0x09: { int32_t a, b; r_[0] = (uint32_t)bios_arctan((int32_t)r_[0], &a, &b); r_[1] = (uint32_t)a; r_[3] = (uint32_t)b; break; }
+    case 0x0A: r_[0] = bios_arctan2((int32_t)r_[0], (int32_t)r_[1]) & 0xFFFF; r_[3] = 0x170; break;
     case 0x0B: { // CpuSet
         uint32_t src = r_[0], dst = r_[1], c = r_[2];
         uint32_t cnt = c & 0x1FFFFF; bool fill = c & (1 << 24), w32 = c & (1 << 26);
@@ -809,7 +844,7 @@ void GBA::swi(uint32_t n) {
             int32_t sx = (int16_t)read16(s + 12), sy = (int16_t)read16(s + 14);
             int ang = read16(s + 16) >> 8;
             int32_t sn = sin_fx(ang), cs = cos_fx(ang);
-            int16_t pa = (int16_t)((cs * sx) >> 14), pb = (int16_t)((-sn * sx) >> 14);
+            int16_t pa = (int16_t)((cs * sx) >> 14), pb = (int16_t)(-((sn * sx) >> 14));
             int16_t pc = (int16_t)((sn * sy) >> 14), pd = (int16_t)((cs * sy) >> 14);
             write16(d, pa); write16(d + 2, pb); write16(d + 4, pc); write16(d + 6, pd);
             write32(d + 8, (uint32_t)(ox - (pa * cx + pb * cy)));
@@ -824,7 +859,7 @@ void GBA::swi(uint32_t n) {
             int ang = read16(s + 4) >> 8;
             int32_t sn = sin_fx(ang), cs = cos_fx(ang);
             write16(d, (uint16_t)((cs * sx) >> 14)); d += st;
-            write16(d, (uint16_t)((-sn * sx) >> 14)); d += st;
+            write16(d, (uint16_t)(-((sn * sx) >> 14))); d += st;
             write16(d, (uint16_t)((sn * sy) >> 14)); d += st;
             write16(d, (uint16_t)((cs * sy) >> 14)); d += st;
         }
@@ -920,6 +955,43 @@ void GBA::swi(uint32_t n) {
     last_bios_op_ = 0xE3A02004;
 }
 
+// ---------------------------------------------------------------- cheats
+
+bool GBA::add_cheat_code(const std::string& code) {
+    auto hexv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+    std::string a, v; bool colon = false;
+    for (char c : code) {
+        if (c == ':') { if (colon) return false; colon = true; continue; }
+        if (c == ' ' || c == '-' || c == '\t') { if (!colon && a.size() == 8) colon = true; continue; }
+        if (hexv(c) < 0) return false;
+        (colon ? v : a) += c;
+    }
+    if (a.size() != 8 || v.empty() || v.size() > 8) return false;
+    uint32_t addr = (uint32_t)strtoul(a.c_str(), nullptr, 16), val = (uint32_t)strtoul(v.c_str(), nullptr, 16);
+    bool raw = code.find(':') != std::string::npos;
+    if (!raw) { // CodeBreaker
+        int type = (int)(addr >> 28); addr &= 0x0FFFFFFF;
+        if (v.size() != 4) return false;
+        if (type == 0 || type == 1 || type == 9) return true; // master / enable codes: nothing to do here
+        if (type == 3) { cheats_.push_back({addr, val & 0xFF, 1}); return true; }
+        if (type == 8) { cheats_.push_back({addr & ~1u, val, 2}); return true; }
+        return false;
+    }
+    int size = v.size() <= 2 ? 1 : v.size() <= 4 ? 2 : 4;
+    cheats_.push_back({addr, val, size});
+    return true;
+}
+
+void GBA::apply_cheats() {
+    for (auto& c : cheats_) {
+        uint32_t r = c.addr >> 24;
+        if (r != 0x02 && r != 0x03 && r != 0x05 && r != 0x06 && r != 0x07) continue; // RAM only, never I/O or cartridge
+        if (c.size == 1) write8(c.addr, (uint8_t)c.val);
+        else if (c.size == 2) write16(c.addr & ~1u, (uint16_t)c.val);
+        else write32(c.addr & ~3u, c.val);
+    }
+}
+
 // ---------------------------------------------------------------- main loop
 
 int GBA::next_ppu_event() const {
@@ -927,27 +999,47 @@ int GBA::next_ppu_event() const {
     return kCyclesPerLine - line_cycle_;
 }
 
+int GBA::step() {
+    int c;
+    if (halted_ && !(ie_ & if_ & 0x3FFF)) {
+        c = next_ppu_event();
+        // keep interrupt-enabled timers precise
+        for (int i = 0; i < 4; i++) if ((tm_[i].ctrl & 0xC0) == 0xC0) { c = std::min(c, 64); break; }
+        if (sio_pending_) c = std::min(c, sio_pending_);
+        if (c < 1) c = 1;
+    } else {
+        cpu_step();
+        c = cycles_;
+    }
+    total_cycles += c;
+    timers_run(c);
+    apu_pending_ += c;
+    if (apu_pending_ >= 512) apu_flush();
+    ppu_run(c);
+    if (sio_pending_ && (sio_pending_ -= c) <= 0) sio_complete();
+    return c;
+}
+
+void GBA::end_frame() {
+    apu_flush();
+    if (!cheats_.empty()) apply_cheats();
+}
+
 void GBA::run_frame() {
     frame_done_ = false;
     int guard = 0;
-    while (!frame_done_ && guard++ < 4 * kCyclesPerFrame) {
-        int c;
-        if (halted_ && !(ie_ & if_ & 0x3FFF)) {
-            c = next_ppu_event();
-            // keep interrupt-enabled timers precise
-            for (int i = 0; i < 4; i++) if ((tm_[i].ctrl & 0xC0) == 0xC0) { c = std::min(c, 64); break; }
-            if (c < 1) c = 1;
-        } else {
-            cpu_step();
-            c = cycles_;
-        }
-        total_cycles += c;
-        timers_run(c);
-        apu_pending_ += c;
-        if (apu_pending_ >= 512) apu_flush();
-        ppu_run(c);
+    while (!frame_done_ && guard++ < 4 * kCyclesPerFrame) step();
+    end_frame();
+}
+
+bool GBA::run_cycles(int n) {
+    bool done = false;
+    for (int used = 0; used < n;) {
+        frame_done_ = false;
+        used += step();
+        if (frame_done_) { done = true; end_frame(); }
     }
-    apu_flush();
+    return done;
 }
 
 // ---------------------------------------------------------------- save states
@@ -966,9 +1058,9 @@ struct R { const std::vector<uint8_t>& i; size_t p = 0; bool ok = true;
     X(save_type_) X(flash_state_) X(flash_cmd_) X(flash_id_mode_) X(flash_bank_) X(flash_erase_) X(flash_write_) X(flash_bank_sel_) \
     V(eeprom_) X(eeprom_bits_) V(ee_in_) V(ee_out_) X(ee_out_pos_) X(ie_) X(if_) X(ime_) X(postflg_) X(intrwait_active_) X(dma_last_) \
     X(gpio_data_) X(gpio_dir_) X(gpio_ctrl_) X(rtc_state_) X(rtc_bit_) X(rtc_cmd_) X(rtc_byte_) X(rtc_len_) X(rtc_buf_) X(rtc_status_) X(rtc_shift_) X(rtc_sio_out_) X(rtc_offset_) \
-    X(tm_) X(dma_) X(line_) X(line_cycle_) X(bgx_) X(bgy_) X(sq_) X(wv_) X(ns_) X(fifo_) X(fs_cycles_) X(fs_step_) X(sample_phase_) X(total_cycles)
+    X(tm_) X(dma_) X(line_) X(line_cycle_) X(bgx_) X(bgy_) X(sq_) X(wv_) X(ns_) X(fifo_) X(fs_cycles_) X(fs_step_) X(sample_phase_) X(total_cycles) X(sio_pending_) X(sio_words_)
 
-static constexpr uint32_t kStateMagic = 0x4B534741, kStateVersion = 1; // "AGSK"
+static constexpr uint32_t kStateMagic = 0x4B534741, kStateVersion = 2; // "AGSK"
 
 std::vector<uint8_t> GBA::save_state() const {
     std::vector<uint8_t> out; W w{out};
