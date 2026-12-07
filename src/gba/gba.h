@@ -15,6 +15,14 @@ enum Key : uint16_t { KeyA = 1, KeyB = 2, KeySelect = 4, KeyStart = 8, KeyRight 
 
 enum class SaveType { None, Sram, Flash64, Flash128, Eeprom };
 
+class GBA;
+// Link cable between GBAs in the same process (2-4 players, multiplayer mode). Player 0 is the parent.
+// The cores must be run in small interleaved slices (see LinkedGroup in link.h) so their clocks stay together.
+struct LinkCable {
+    GBA* port[4] = {};
+    int players() const { int n = 0; for (auto* p : port) if (p) n++; return n; }
+};
+
 class GBA {
 public:
     GBA();
@@ -41,6 +49,24 @@ public:
     // written to memory after every frame
     bool add_cheat_code(const std::string& code);
     void clear_cheats() { cheats_.clear(); }
+
+    // link cable: attach to a cable as player `id` (0 = parent). Passing nullptr unplugs.
+    void link_attach(LinkCable* cable, int id) { cable_ = cable; link_id_ = id; }
+    void link_receive(const uint16_t words[4], int cycles); // called by the parent's cable for every player
+    // run for about `cycles` (used to interleave linked cores); returns true when a frame finished in this slice
+    bool run_cycles(int cycles);
+    // real-time clock: by default the host clock; fixed_base >= 0 makes it follow emulated time from that
+    // Unix time instead (needed when two machines must run identical games, e.g. netplay)
+    void set_rtc_emulated(int64_t fixed_base) { rtc_fixed_base_ = fixed_base; }
+
+    // fingerprint of CPU + RAM, to check that two machines running the same linked games still agree
+    uint32_t sync_hash() const {
+        uint32_t h = 2166136261u;
+        auto mix = [&](const uint8_t* p, size_t n) { for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u; };
+        mix((const uint8_t*)r_, sizeof r_); mix((const uint8_t*)&cpsr_, 4);
+        mix(ewram_.data(), ewram_.size()); mix(iwram_.data(), iwram_.size());
+        return h;
+    }
 
     // debug
     uint32_t reg(int i) const { return r_[i]; }
@@ -75,6 +101,8 @@ private:
     void branch_to(uint32_t addr);
     void exception(uint32_t vector, uint32_t mode, uint32_t return_addr);
     void cpu_step();
+    int step();                       // one CPU instruction (or idle stretch) plus everything clocked by it
+    void end_frame();
     void arm_exec(uint32_t op);
     void thumb_exec(uint16_t op);
     void arm_data_proc(uint32_t op);
@@ -154,8 +182,13 @@ private:
     std::vector<Cheat> cheats_;
     void apply_cheats();
 
-    // ---------------- serial (no link partner yet) ----------------
+    // ---------------- serial ----------------
     void sio_start();
+    void sio_complete();
+    LinkCable* cable_ = nullptr; int link_id_ = 0;
+    int sio_pending_ = 0;            // cycles until the current transfer completes (0 = none)
+    uint16_t sio_words_[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+    int64_t rtc_fixed_base_ = -1;
 
     // ---------------- timers ----------------
     struct Timer { uint16_t reload = 0, counter = 0, ctrl = 0; int64_t sub = 0; } tm_[4];

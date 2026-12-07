@@ -77,6 +77,52 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
     return 1;
 }
 
+// ---------------- GBA link play over the internet ("netplay") ----------------
+// Each phone runs BOTH linked GBAs from identical starting states; only button presses travel between phones.
+// Player 0 (the room's host) is the link parent. g_gba stays "my" game (screen, sound, battery save).
+std::unique_ptr<gba::GBA> g_np_peer;
+gba::LinkCable g_np_cable;
+int g_np_me = -1;
+
+// g_buf = [my ROM][my state][peer ROM][peer state]; T = host's Unix time (RTC for both games)
+EMSCRIPTEN_KEEPALIVE int k_np_begin(int me, int my_rom, int my_state, int peer_rom, int peer_state, double T) {
+    if (!g_gba) return 0;
+    size_t o = 0; std::string err;
+    std::vector<uint8_t> r1(g_buf.begin(), g_buf.begin() + my_rom); o += my_rom;
+    std::vector<uint8_t> s1(g_buf.begin() + o, g_buf.begin() + o + my_state); o += my_state;
+    std::vector<uint8_t> r2(g_buf.begin() + o, g_buf.begin() + o + peer_rom); o += peer_rom;
+    std::vector<uint8_t> s2(g_buf.begin() + o, g_buf.begin() + o + peer_state);
+    // both phones build both games the same way: built-in BIOS, no cheats, clock from the host's time
+    std::unique_ptr<gba::GBA> mine(new gba::GBA()), peer(new gba::GBA());
+    if (!mine->load(std::move(r1), nullptr, &err) || !mine->load_state(s1)) return -1;
+    if (!peer->load(std::move(r2), nullptr, &err) || !peer->load_state(s2)) return -2;
+    for (auto* g : {mine.get(), peer.get()}) { g->set_sample_rate(48000); g->set_rtc_emulated((int64_t)T - (int64_t)(g->total_cycles >> 24)); }
+    mine->save_dirty = false;
+    g_gba = std::move(mine); g_np_peer = std::move(peer); g_np_me = me ? 1 : 0;
+    g_np_cable = gba::LinkCable();
+    g_np_cable.port[g_np_me] = g_gba.get(); g_np_cable.port[1 - g_np_me] = g_np_peer.get();
+    g_gba->link_attach(&g_np_cable, g_np_me); g_np_peer->link_attach(&g_np_cable, 1 - g_np_me);
+    g_rewind.clear();
+    return 1;
+}
+// one frame of both games; k0/k1 = buttons of player 0 / player 1
+EMSCRIPTEN_KEEPALIVE void k_np_frame(int k0, int k1) {
+    if (!g_np_peer) return;
+    gba::GBA* p0 = g_np_cable.port[0]; gba::GBA* p1 = g_np_cable.port[1];
+    p0->set_keys((uint16_t)k0); p1->set_keys((uint16_t)k1);
+    bool d0 = false, d1 = false;
+    for (int guard = 0; !(d0 && d1) && guard < 20000; guard++) { if (!d0) d0 = p0->run_cycles(128); if (!d1) d1 = p1->run_cycles(128); }
+    g_np_peer->samples().clear();
+}
+EMSCRIPTEN_KEEPALIVE uint32_t k_np_hash() { return g_np_peer ? (g_np_cable.port[0]->sync_hash() * 31u) ^ g_np_cable.port[1]->sync_hash() : 0; }
+// leave link play: my game keeps running from where it is, alone again
+EMSCRIPTEN_KEEPALIVE void k_np_end() {
+    if (!g_gba) return;
+    g_gba->link_attach(nullptr, 0); g_gba->set_rtc_emulated(-1);
+    g_np_peer.reset(); g_np_me = -1; g_np_cable = gba::LinkCable(); g_rewind.clear();
+}
+EMSCRIPTEN_KEEPALIVE int k_np_active() { return g_np_peer ? 1 : 0; }
+
 EMSCRIPTEN_KEEPALIVE void k_set_rate(int hz) {
     if (g_gba) g_gba->set_sample_rate(hz);
     if (g_gb) g_gb->apu.set_sample_rate(hz);
