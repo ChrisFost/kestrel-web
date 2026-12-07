@@ -70,6 +70,16 @@ public:
     std::vector<bool> quick_on;
     void cheats_panel(Panel& p) const;
 
+    // ---------------- tap / click to walk
+    // (sx, sy) = pixel on the 160x144 screen. Returns "" when a walk started, else why not.
+    std::string walk_to(gb::GameBoy& g, int sx, int sy);
+    // Call every frame before running it: returns the buttons to send (user's buttons cancel the walk).
+    uint8_t walk_buttons(gb::GameBoy& g, uint8_t user);
+    bool walking() const { return walk_on_; }
+    void walk_cancel(const char* why = "") { if (walk_on_) walk_status = why; walk_on_ = false; }
+    std::string walk_status;                 // why the last walk ended ("" = arrived)
+    int walk_marker_x = -999, walk_marker_y = -999; // target cell's top-left on screen while walking
+
     // Everything above as JSON (for the web front end).
     std::string json() const;
     std::string debug(int map) const;
@@ -84,6 +94,9 @@ private:
     std::vector<std::pair<int, int>> path_, overlay_;
     std::vector<Mark> marks_;
     std::string target_label_;
+    bool walk_on_ = false;
+    bool walk_plan(gb::GameBoy& g);
+    bool walk_cam(gb::GameBoy& g, int& camx, int& camy);
 };
 
 std::string panel_json(const Panel& p);

@@ -129,6 +129,9 @@ struct Assist::Impl {
     int anchor_cam_x = 0, anchor_cam_y = 0, anchor_scx = 0, anchor_scy = 0, anchor_map = -1;
     bool anchored = false;
     std::vector<std::pair<int, int>> path;
+    // tap to walk
+    struct Walk { int gx = 0, gy = 0, map = -1, last_x = -1, last_y = -1, stuck = 0, fails = 0, end_x = -1, end_y = -1;
+                  int face = 0, face_dir = -1, face_frames = 0, paused = 0; bool facing = false; std::vector<int> plan; } wk;
     mutable std::vector<std::vector<int>> trail; // intermediate cells of slides / jumps (last bfs)
     // panels snapshot strings
     Panel battle, party, route, dex, card;
@@ -1021,13 +1024,13 @@ void Assist::update(gb::GameBoy& g) {
 
     // ---------------- overlay camera
     overlay_.clear(); overlay_ok_ = false;
-    if (!guide_on) return;
     int walk = g.peek(0xCFC5);
     int scx = g.peek(0xFF43), scy = g.peek(0xFF42);
     if (walk == 0 || !D.anchored || D.anchor_map != map) {
         if (walk == 0) { D.anchor_cam_x = (D.x - 4) * 16; D.anchor_cam_y = (D.y - 4) * 16; D.anchor_scx = scx; D.anchor_scy = scy; D.anchor_map = map; D.anchored = true; }
         else return;
     }
+    if (!guide_on) return;
     // hide while a text box or menu is open
     for (int i = 0; i < 360; i++) { uint8_t t = g.peek(kwTileMap + i); if (t >= 0x79 && t <= 0x7E) return; }
     int camx = D.anchor_cam_x + (int8_t)(uint8_t)(scx - D.anchor_scx), camy = D.anchor_cam_y + (int8_t)(uint8_t)(scy - D.anchor_scy);
@@ -1198,3 +1201,129 @@ std::string Assist::debug(int m) const {
     return o;
 }
 }
+
+// ---------------------------------------------------------------- tap / click to walk
+namespace gen1 {
+namespace {
+const uint16_t kwWalkCounter = 0xCFC5, kwJoyIgnore = 0xCD6B, kwStatusFlags5 = 0xD730, kwPlayerFacing = 0xC109;
+const uint8_t kBtnRight = 0x01, kBtnLeft = 0x02, kBtnUp = 0x04, kBtnDown = 0x08; // gb::Btn* d-pad bits
+bool text_or_menu(gb::GameBoy& g) {
+    for (int i = 0; i < 360; i++) { uint8_t t = g.peek(kwTileMap + i); if (t >= 0x79 && t <= 0x7E) return true; }
+    return false;
+}
+} // namespace
+
+// camera (map pixel of the screen's top-left), exact also mid-step
+bool Assist::walk_cam(gb::GameBoy& g, int& camx, int& camy) {
+    Impl& D = *d_;
+    int map = g.peek(kwCurMap);
+    int scx = g.peek(0xFF43), scy = g.peek(0xFF42);
+    if (g.peek(kwWalkCounter) == 0) { camx = (g.peek(kwXCoord) - 4) * 16; camy = (g.peek(kwYCoord) - 4) * 16; return true; }
+    if (!D.anchored || D.anchor_map != map) return false;
+    camx = D.anchor_cam_x + (int8_t)(uint8_t)(scx - D.anchor_scx); camy = D.anchor_cam_y + (int8_t)(uint8_t)(scy - D.anchor_scy);
+    return true;
+}
+
+std::string Assist::walk_to(gb::GameBoy& g, int sx, int sy) {
+    if (!ok_) return "Tap to walk works in Pokémon Red/Blue based games";
+    Impl& D = *d_;
+    if (battle_) return "Not during a battle";
+    if (text_or_menu(g) || g.peek(kwJoyIgnore) || (g.peek(kwStatusFlags5) & 0x80)) return "Close the menu or text first";
+    int map = g.peek(kwCurMap);
+    if (D.cur_map != map || D.grid.w == 0) return "Not on the map right now";
+    int camx, camy;
+    if (!walk_cam(g, camx, camy)) return "Wait for the step to finish";
+    int gx = (camx + sx) >> 4, gy = (camy + sy) >> 4;
+    if ((camx + sx) < 0) gx = -1; if ((camy + sy) < 0) gy = -1;
+    if (!D.grid.in(gx, gy)) return "That's off the map";
+    if (gx == g.peek(kwXCoord) && gy == g.peek(kwYCoord)) return "That's where you are";
+    D.wk = Impl::Walk(); D.wk.gx = gx; D.wk.gy = gy; D.wk.map = map;
+    walk_status.clear();
+    walk_on_ = true;
+    if (!walk_plan(g)) { walk_on_ = false; return walk_status; }
+    D.wk.last_x = g.peek(kwXCoord); D.wk.last_y = g.peek(kwYCoord);
+    return "";
+}
+
+bool Assist::walk_plan(gb::GameBoy& g) {
+    Impl& D = *d_; auto& W = D.wk;
+    Grid G = D.grid; // has the live NPCs as obstacles
+    int goal = G.idx(W.gx, W.gy);
+    for (int i = 0; i < G.w * G.h; i++) if (G.warp_at[i] >= 0 && i != goal) G.block[i] = 1; // don't walk through doors on the way
+    Rules r; r.water = g.peek(kwWalkBikeSurfState) == 2;
+    int x = g.peek(kwXCoord), y = g.peek(kwYCoord);
+    if (!G.in(x, y)) { walk_status = "Not on the map right now"; return false; }
+    int start = G.idx(x, y);
+    std::vector<int> dist, prev;
+    D.bfs(G, {start}, r, dist, prev);
+    int b = G.block[goal];
+    bool goal_free = b == 0 || (b == 2 && r.water);
+    int end = -1;
+    W.face = 0;
+    if (goal_free && dist[goal] >= 0) end = goal;
+    else if (!goal_free) { // walk next to it (NPC, sign, PC...) and turn to face it
+        static const int face_val[4] = {4, 0, 0xC, 8}; // facing value when looking at the goal from below/above/left/right
+        int best = -1;
+        for (int d = 0; d < 4; d++) {
+            int nx = W.gx + DX[d], ny = W.gy + DY[d];
+            if (!G.in(nx, ny)) continue;
+            int ni = G.idx(nx, ny);
+            if (dist[ni] >= 0 && (best < 0 || dist[ni] < dist[best])) { best = ni; W.face_dir = face_val[d]; }
+        }
+        end = best;
+        if (end >= 0) { int ddx = W.gx - end % G.w, ddy = W.gy - end / G.w; W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp; }
+    }
+    if (end < 0) { walk_status = "Can't get there from here"; return false; }
+    W.plan.clear();
+    for (int c = end; c != -1 && W.plan.size() < 4096; c = prev[c]) { W.plan.push_back(c); if (c == start) break; }
+    std::reverse(W.plan.begin(), W.plan.end());
+    if (W.plan.empty() || W.plan.front() != start) { walk_status = "Can't get there from here"; return false; }
+    W.end_x = end % G.w; W.end_y = end / G.w;
+    return true;
+}
+
+uint8_t Assist::walk_buttons(gb::GameBoy& g, uint8_t user) {
+    if (!walk_on_) return user;
+    Impl& D = *d_; auto& W = D.wk;
+    if (user) { walk_cancel("Stopped: you pressed a button"); return user; }
+    if (g.peek(kwIsInBattle)) { walk_cancel("Stopped for a battle"); return 0; }
+    int map = g.peek(kwCurMap);
+    if (map != W.map) { walk_cancel(""); return 0; } // went through a door / onto the next route: done
+    int moving = g.peek(kwWalkCounter);
+    if (!moving && text_or_menu(g)) { walk_cancel("Stopped for text or a menu"); return 0; }
+    if (g.peek(kwJoyIgnore) || (g.peek(kwStatusFlags5) & 0x80)) { // the game is moving you (ledge hop, script): wait
+        if (++W.paused > 240) walk_cancel("Stopped: the game took over");
+        return 0;
+    }
+    W.paused = 0;
+    int camx, camy;
+    if (walk_cam(g, camx, camy)) { walk_marker_x = W.gx * 16 - camx; walk_marker_y = W.gy * 16 - camy; }
+    int x = g.peek(kwXCoord), y = g.peek(kwYCoord);
+    if (W.facing) {
+        if (++W.face_frames > 6 || (!moving && g.peek(kwPlayerFacing) == W.face_dir && W.face_frames > 1)) { walk_on_ = false; walk_status.clear(); return 0; }
+        return (uint8_t)W.face;
+    }
+    if (moving) { // input is only read when the step ends: hold the direction of the step after this one
+        size_t k = 0; int here = D.grid.idx(x, y);
+        while (k < W.plan.size() && W.plan[k] != here) k++;
+        if (k + 2 >= W.plan.size()) return 0;
+        int ax = W.plan[k + 1] % D.grid.w, ay = W.plan[k + 1] / D.grid.w, bx = W.plan[k + 2] % D.grid.w, by = W.plan[k + 2] / D.grid.w;
+        if (bx > ax) return kBtnRight; if (bx < ax) return kBtnLeft; if (by > ay) return kBtnDown; if (by < ay) return kBtnUp;
+        return 0;
+    }
+    if (x != W.last_x || y != W.last_y) { W.last_x = x; W.last_y = y; W.stuck = 0; if (!walk_plan(g)) { walk_on_ = false; return 0; } }
+    else if (++W.stuck > 40) { W.stuck = 0; if (++W.fails > 2 || !walk_plan(g)) { walk_cancel("Blocked"); return 0; } }
+    if (x == W.end_x && y == W.end_y) {
+        if (W.face) { W.facing = true; W.face_frames = 0; return (uint8_t)W.face; }
+        walk_on_ = false; walk_status.clear(); return 0;
+    }
+    // first plan step from where we are
+    size_t k = 0; int here = D.grid.idx(x, y);
+    while (k < W.plan.size() && W.plan[k] != here) k++;
+    if (k + 1 >= W.plan.size()) { if (!walk_plan(g)) { walk_on_ = false; return 0; } k = 0; if (W.plan.size() < 2) { walk_cancel("Blocked"); return 0; } }
+    int nx = W.plan[k + 1] % D.grid.w, ny = W.plan[k + 1] / D.grid.w;
+    if (nx > x) return kBtnRight; if (nx < x) return kBtnLeft; if (ny > y) return kBtnDown; if (ny < y) return kBtnUp;
+    return 0;
+}
+
+} // namespace gen1
