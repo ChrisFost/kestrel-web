@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel - Gen 3 Pokémon editor</title>
+<style>
+  :root { --bg:#14161d; --panel:#1e2230; --line:#2f3548; --text:#e8eaf2; --dim:#9aa1b8; --acc:#5b8cff; --bad:#ff6b6b; --ok:#4cd17a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); -webkit-text-size-adjust:100%; }
+  header { display:flex; gap:10px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  select, input, button { font:inherit; color:var(--text); background:#272c3d; border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  @media (max-width:600px) { input, select, button { font-size:16px; } }
+  input[type=number] { width:76px; }
+  button { cursor:pointer; } button.primary { background:var(--acc); border-color:var(--acc); color:white; font-weight:600; }
+  nav { display:flex; gap:4px; padding:8px 14px 0; overflow-x:auto; }
+  nav button { border-radius:6px 6px 0 0; border-bottom:none; white-space:nowrap; } nav button.on { background:var(--panel); color:white; }
+  main { padding:12px 14px 80px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; }
+  .mon { background:#272c3d; border:1px solid var(--line); border-radius:8px; padding:9px 10px; cursor:pointer; text-align:left; display:block; width:100%; }
+  .mon.empty { color:var(--dim); text-align:center; } .mon b { font-size:15px; }
+  .dim { color:var(--dim); } .warn { color:#ffcc66; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  label.f { display:flex; flex-direction:column; gap:3px; color:var(--dim); font-size:12px; }
+  label.f input, label.f select { color:var(--text); font-size:15px; }
+  table { border-collapse:collapse; } td, th { padding:3px 6px; text-align:left; } td input[type=number] { width:64px; }
+  #e-stats td, #e-stats th { padding:3px 2px; } #e-stats input[type=number] { width:46px; padding:5px 3px; text-align:center; }
+  #e-moves { display:grid; grid-template-columns:1fr 1fr; } #e-moves select { width:100%; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(720px,96vw); max-height:92vh; }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  .hidden { display:none !important; }
+  .apply { position:fixed; left:0; right:0; bottom:0; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--line); display:flex; gap:10px; align-items:center; }
+  .apply span { flex:1; font-size:13px; }
+  .ty { display:inline-block; font-size:11px; padding:0 6px; border-radius:8px; color:#111; font-weight:600; margin-right:3px; }
+  .bt .card { background:#272c3d; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .hp { height:8px; background:#11131a; border-radius:4px; overflow:hidden; margin:4px 0; } .hp div { height:100%; transition:width .4s; }
+  .mvgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .mvb { text-align:left; display:flex; flex-direction:column; padding:8px 9px; border-width:2px; }
+  .mvb small { color:var(--dim); font-size:11px; } .mvb:disabled { opacity:.4; }
+  .badge { font-size:10px; font-weight:700; padding:0 5px; border-radius:6px; margin-left:4px; }
+  .swgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .swb { text-align:left; padding:7px 9px; font-size:13px; } .swb small { color:var(--dim); display:block; }
+  .blog { background:#11131a; border:1px solid var(--line); border-radius:8px; padding:8px; height:170px; overflow:auto; font-size:13px; margin:8px 0; }
+  .blog .lt { color:var(--acc); margin-top:4px; } .blog .faint { color:var(--bad); } .blog .win { color:var(--ok); font-weight:600; } .blog .use { color:#fff; }
+  .pass { text-align:center; padding:40px 10px; } .pass button { font-size:18px; padding:12px 20px; }
+</style>
+</head>
+<body>
+<header><h1>Pokémon editor</h1><span id="game" class="dim"></span><span style="flex:1"></span><button id="close">Back to game</button></header>
+<nav id="tabs"><button data-tab="party">Party</button><button data-tab="boxes">PC boxes</button><button data-tab="bag">Bag</button><button data-tab="trainer">Trainer</button><button data-tab="battle">Battle</button></nav>
+<main id="main"><p class="dim">Loading…</p></main>
+<div class="apply"><span id="status" class="dim">Edits change the battery save. Save in the game first: applying restarts the game from that save.</span><button id="apply" class="primary" disabled>Apply &amp; restart game</button></div>
+
+<dialog id="dlg">
+  <h3 id="dt" style="margin-top:0">Edit</h3>
+  <div class="row">
+    <label class="f">Species <select id="e-sp"></select></label>
+    <label class="f">Nickname <input id="e-nick" maxlength="10" style="width:130px"></label>
+    <label class="f">Level <input id="e-lv" type="number" min="1" max="100"></label>
+  </div>
+  <div class="row">
+    <label class="f">Nature <select id="e-nat"></select></label>
+    <label class="f">Ability <select id="e-ab"></select></label>
+    <label class="f">Held item <select id="e-item"></select></label>
+    <label class="f">Friendship <input id="e-fr" type="number" min="0" max="255"></label>
+  </div>
+  <div class="row" id="e-moves"></div>
+  <table id="e-stats"></table>
+  <div class="row">
+    <button id="e-maxiv">IVs all 31</button><button id="e-clrev">Clear EVs</button><button id="e-shiny">Make shiny</button><button id="e-heal">Heal</button>
+    <span id="e-info" class="dim"></span>
+  </div>
+  <div class="row" style="justify-content:flex-end"><button id="e-del">Release / clear slot</button><button id="e-cancel">Cancel</button><button id="e-ok" class="primary">Done</button></div>
+</dialog>
+
+<script src="gen3.js"></script>
+<script src="gen3battle.js"></script>
+<script>
+'use strict';
+const $ = (s) => document.querySelector(s);
+const B = (parent && parent.KestrelGen3Backend) || null;
+const TC = ['#a8a878', '#c03028', '#a890f0', '#a040a0', '#e0c068', '#b8a038', '#a8b820', '#705898', '#b8b8d0', '#68a090', '#f08030', '#6890f0', '#78c850', '#f8d030', '#f85888', '#98d8d8', '#7038f8', '#705848'];
+let D = null, S = null, tab = 'party', box = 0, dirty = false, edit = null;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const tyHTML = (ts) => [...new Set(ts)].map((t) => `<span class="ty" style="background:${TC[t]}">${Gen3.TYPES[t]}</span>`).join('');
+function opts(sel, list, cur) { sel.innerHTML = list.map(([v, n]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${esc(n)}</option>`).join(''); }
+const byName = (arr) => arr.map((x, i) => [i, x]).filter(([i, x]) => i && x && !/^\?+$/.test(x)).sort((a, b) => a[1].localeCompare(b[1]));
+let SPECIES, MOVES, ITEMS, NOSAVE = '';
+const S0why = (sav) => { const r = sav ? Gen3.parseSave(sav, D.game) : null; return r && r.why ? r.why : 'No save yet'; };
+function mark() { dirty = true; $('#apply').disabled = false; $('#status').textContent = 'Unsaved edits. Apply restarts the game from your in-game save plus these edits.'; $('#status').className = 'warn'; }
+
+async function init() {
+  if (!B) { $('#main').innerHTML = '<p class="bad">Open this from Kestrel (☰ › Pokémon editor).</p>'; return; }
+  const rom = await B.rom(); D = rom && Gen3.readRom(rom);
+  if (!D || !D.ok) { $('#main').innerHTML = `<p class="bad">This game was not recognised as Gen 3 Pokémon${D ? ': ' + esc(D.why) : ''}.</p>`; return; }
+  const sav = await B.save(); S = sav && Gen3.parseSave(sav, D.game);
+  $('#game').textContent = `${D.title} (${D.game === 'E' ? 'Emerald' : D.game === 'FRLG' ? 'FireRed/LeafGreen' : 'Ruby/Sapphire'})`;
+  SPECIES = byName(D.species.map((s) => s.name)); MOVES = byName(D.moves.map((m) => m.name)); ITEMS = [[0, '(none)'], ...byName(D.items)];
+  if (!S || !S.ok) { S = null; tab = 'battle'; NOSAVE = `${esc(S0why(sav))}. Save in the game to edit; battles with random teams work now.`; render(); return; }
+  SPECIES = byName(D.species.map((s) => s.name)); MOVES = byName(D.moves.map((m) => m.name)); ITEMS = [[0, '(none)'], ...byName(D.items)];
+  const t = (location.hash || '').slice(1); if (['party', 'boxes', 'bag', 'trainer', 'battle'].includes(t)) tab = t;
+  render();
+}
+function monCard(m, where) {
+  if (!m) return `<button class="mon empty" data-w="${where}">+ empty: add a Pokémon</button>`;
+  if (m.bad) return `<button class="mon" data-w="${where}"><b class="bad">Bad data</b> <span class="dim">(checksum fails; tap to replace)</span></button>`;
+  Gen3.derive(D, m); const sp = D.species[m.species] || { name: '?', types: [0, 0] };
+  const mv = m.moves.filter(Boolean).map((id) => D.moves[id] ? D.moves[id].name : '#' + id).join(', ');
+  return `<button class="mon" data-w="${where}"><b>${esc(m.nickname)}</b>${m.shiny ? ' ★' : ''} ${m.gender || ''} <span class="dim">Lv${m.level} ${esc(sp.name)}${m.isEgg ? ' (egg)' : ''}</span><br>${tyHTML(sp.types)} <span class="dim">${Gen3.NATURES[m.nature]} · IV ${m.ivs.join('/')}</span><br><span class="dim">${esc(mv)}</span></button>`;
+}
+function render() {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  const M = $('#main'); let h = '';
+  document.querySelector('.apply').classList.toggle('hidden', tab === 'battle' && !dirty);
+  if (tab === 'battle') { Bt.render(); return; }
+  if (!S) { M.innerHTML = `<p class="warn">${NOSAVE}</p>`; return; }
+  if (tab === 'party') {
+    const P = Gen3.party(S); h = '<div class="grid">';
+    for (let i = 0; i < 6; i++) h += i <= P.length ? monCard(P[i] || null, 'p' + i) : '';
+    h += '</div><p class="dim">Tap a Pokémon to edit it. Stats are recalculated from level, nature, IVs and EVs.</p>';
+  } else if (tab === 'boxes') {
+    h = `<div class="row"><button id="bprev">◀</button><select id="bsel">${Array.from({ length: 14 }, (_, i) => `<option value="${i}"${i === box ? ' selected' : ''}>${esc(Gen3.boxName(S, i) || 'BOX ' + (i + 1))}</option>`).join('')}</select><button id="bnext">▶</button></div><div class="grid">`;
+    for (let i = 0; i < 30; i++) h += monCard(Gen3.boxMon(S, box, i), `b${box}:${i}`);
+    h += '</div>';
+  } else if (tab === 'bag') {
+    const L = Gen3.LAYOUT[S.game];
+    for (let p = -1; p < L.pockets.length; p++) {
+      const P = Gen3.pocket(S, p);
+      h += `<h3>${esc(P.name)}</h3><table data-p="${p}">`;
+      P.items.forEach((it, i) => { if (it.id || i === P.items.findIndex((x) => !x.id)) h += `<tr><td><select data-i="${i}" class="it">${ITEMS.map(([v, n]) => `<option value="${v}"${v === it.id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></td><td><input data-i="${i}" class="qty" type="number" min="0" max="999" value="${it.qty}"></td></tr>`; });
+      h += '</table>';
+    }
+  } else if (tab === 'trainer') {
+    const T = Gen3.trainer(S), gyms = Gen3.GYMS[S.game] || [];
+    h = `<div class="row"><b>${esc(T.name)}</b><span class="dim">ID ${String(T.tid).padStart(5, '0')} · ${T.hours}h ${T.minutes}m</span></div>
+      <div class="row"><label class="f">Money <input id="t-money" type="number" min="0" max="999999" value="${T.money}" style="width:110px"></label><label class="f">Game Corner coins <input id="t-coins" type="number" min="0" max="9999" value="${T.coins}"></label></div>
+      <h3>Badges</h3>${gyms.map((g, i) => `<label class="row"><input type="checkbox" class="badge" data-i="${i}"${T.badges[i] ? ' checked' : ''}> ${esc(g[0])} <span class="dim">${esc(g[1])} · ${g[2]}</span></label>`).join('')}`;
+  }
+  M.innerHTML = h;
+  M.querySelectorAll('.mon').forEach((b) => b.onclick = () => openMon(b.dataset.w));
+  if (tab === 'boxes') { $('#bsel').onchange = (e) => { box = +e.target.value; render(); }; $('#bprev').onclick = () => { box = (box + 13) % 14; render(); }; $('#bnext').onclick = () => { box = (box + 1) % 14; render(); }; }
+  if (tab === 'bag') M.querySelectorAll('table').forEach((t) => t.oninput = () => {
+    const p = +t.dataset.p, items = Gen3.pocket(S, p).items;
+    t.querySelectorAll('.it').forEach((s) => { items[+s.dataset.i].id = +s.value; });
+    t.querySelectorAll('.qty').forEach((q) => { items[+q.dataset.i].qty = Math.max(0, Math.min(999, +q.value || 0)); });
+    const kept = items.filter((x) => x.id && x.qty); Gen3.setPocket(S, p, kept); mark();
+  });
+  if (tab === 'bag') M.querySelectorAll('table').forEach((t) => t.onchange = () => render());
+  if (tab === 'trainer') {
+    $('#t-money').oninput = (e) => { Gen3.setMoney(S, Math.max(0, +e.target.value || 0)); mark(); };
+    $('#t-coins').oninput = (e) => { Gen3.setCoins(S, Math.max(0, +e.target.value || 0)); mark(); };
+    M.querySelectorAll('.badge').forEach((c) => c.onchange = () => { Gen3.setFlag(S, Gen3.LAYOUT[S.game].badge1 + +c.dataset.i, c.checked); mark(); });
+  }
+}
+function getMon(w) { if (w[0] === 'p') return Gen3.party(S)[+w.slice(1)] || null; const [b, i] = w.slice(1).split(':').map(Number); return Gen3.boxMon(S, b, i); }
+function newMon() {
+  const T = Gen3.trainer(S), pid = (Math.random() * 2 ** 32) >>> 0;
+  const m = { pid, otid: ((T.sid << 16) | T.tid) >>> 0, nickname: 'TREECKO', otName: T.name, language: 2, flags: 2, species: 0, item: 0, exp: 0, ppBonuses: 0, friendship: 70, moves: [0, 0, 0, 0], pp: [0, 0, 0, 0], evs: [0, 0, 0, 0, 0, 0], ivs: [31, 31, 31, 31, 31, 31], abilityNum: 0, isEgg: false, origins: 5 | ((S.game === 'E' ? 3 : S.game === 'FRLG' ? 4 : 2) << 7) | (4 << 11) | (T.gender << 15), metLocation: 0xFF, nature: pid % 25, level: 5 };
+  const first = SPECIES[0][0]; setSpecies(m, D.species.findIndex((s) => s.name === 'Treecko') > 0 ? D.species.findIndex((s) => s.name === 'Treecko') : first);
+  return m;
+}
+function setSpecies(m, id) {
+  const old = D.species[m.species]; m.species = id; const sp = D.species[id];
+  if (!m.nickname || (old && m.nickname === old.name.toUpperCase())) m.nickname = sp.name.toUpperCase().slice(0, 10);
+  if (!m.moves.some(Boolean)) { const ls = (D.learn[id] || []).filter(([lv]) => lv <= (m.level || 5)).map(([, mv]) => mv); const pick = [...new Set(ls)].slice(-4); m.moves = [0, 1, 2, 3].map((i) => pick[i] || 0); m.pp = m.moves.map((x) => (x && D.moves[x] ? D.moves[x].pp : 0)); }
+}
+function openMon(w) {
+  const cur = getMon(w);
+  edit = { w, m: cur && !cur.bad ? Gen3.derive(D, cur) : newMon() };
+  edit.sp0 = cur && !cur.bad ? cur.species : -1;
+  const m = edit.m; $('#dt').textContent = cur ? 'Edit ' + m.nickname : 'Add a Pokémon';
+  $('#e-del').classList.toggle('hidden', !cur || w === 'p0');
+  fill();
+  $('#dlg').showModal();
+}
+function fill() {
+  const m = edit.m, sp = D.species[m.species];
+  opts($('#e-sp'), SPECIES, m.species); $('#e-nick').value = m.nickname; $('#e-lv').value = m.level;
+  opts($('#e-nat'), Gen3.NATURES.map((n, i) => [i, n + natTxt(i)]), m.pid % 25);
+  opts($('#e-ab'), sp.abilities.map((a, i) => [i, D.abilities[a] || '-']).filter(([i], k, arr) => i === 0 || sp.abilities[1]), m.abilityNum && sp.abilities[1] ? 1 : 0);
+  opts($('#e-item'), ITEMS, m.item); $('#e-fr').value = m.friendship;
+  $('#e-moves').innerHTML = [0, 1, 2, 3].map((i) => `<label class="f">Move ${i + 1} <select data-i="${i}">${[[0, '-'], ...MOVES].map(([v, n]) => `<option value="${v}"${v === m.moves[i] ? ' selected' : ''}>${esc(n)}${v && D.moves[v] ? ' · ' + Gen3.TYPES[D.moves[v].type] + (D.moves[v].power ? ' ' + D.moves[v].power : '') : ''}</option>`).join('')}</select></label>`).join('');
+  $('#e-moves').querySelectorAll('select').forEach((s) => s.onchange = () => { const i = +s.dataset.i; m.moves[i] = +s.value; m.pp[i] = m.moves[i] && D.moves[m.moves[i]] ? D.moves[m.moves[i]].pp : 0; });
+  stats();
+}
+const natTxt = (n) => { const up = Math.floor(n / 5), dn = n % 5; const N = ['Atk', 'Def', 'Spe', 'SpA', 'SpD']; return up === dn ? '' : ` (+${N[up]} -${N[dn]})`; };
+function stats() {
+  const m = edit.m, sp = D.species[m.species]; const st = Gen3.calcStats(sp, m, m.level);
+  const evSum = m.evs.reduce((a, b) => a + b, 0);
+  $('#e-stats').innerHTML = `<tr><th></th>${Gen3.STAT_NAMES.map((s) => `<th>${s}</th>`).join('')}</tr>
+    <tr><td class="dim">Base</td>${sp.base.map((v) => `<td class="dim">${v}</td>`).join('')}</tr>
+    <tr><td>IV</td>${m.ivs.map((v, i) => `<td><input type="number" min="0" max="31" data-iv="${i}" value="${v}"></td>`).join('')}</tr>
+    <tr><td>EV</td>${m.evs.map((v, i) => `<td><input type="number" min="0" max="255" data-ev="${i}" value="${v}"></td>`).join('')}</tr>
+    <tr><td><b>Stat</b></td>${st.map((v) => `<td><b>${v}</b></td>`).join('')}</tr>`;
+  $('#e-info').innerHTML = `EV total ${evSum}/510${evSum > 510 ? ' <span class="bad">(over the game limit)</span>' : ''} · ${tyHTML(sp.types)}${m.shiny ? ' ★ shiny' : ''}`;
+  $('#e-stats').querySelectorAll('input').forEach((inp) => inp.onchange = () => {
+    if (inp.dataset.iv !== undefined) m.ivs[+inp.dataset.iv] = Math.max(0, Math.min(31, +inp.value || 0));
+    else m.evs[+inp.dataset.ev] = Math.max(0, Math.min(255, +inp.value || 0));
+    stats();
+  });
+}
+// new PID with the same nature, gender byte class and (optionally) shiny
+function repid(m, nature, shiny) {
+  const sp = D.species[m.species], female = sp.gender > 0 && sp.gender < 254 ? (m.pid & 255) < sp.gender : null;
+  const tsv = (m.otid >>> 16) ^ (m.otid & 0xFFFF);
+  for (let k = 0; k < 2000000; k++) {
+    const hi = (Math.random() * 65536) | 0; const lo = shiny ? (tsv ^ hi ^ (k & 7)) & 0xFFFF : (Math.random() * 65536) | 0;
+    const pid = ((hi << 16) | lo) >>> 0;
+    if (pid % 25 !== nature) continue;
+    if (female !== null && ((pid & 255) < sp.gender) !== female) continue;
+    const isShiny = (tsv ^ hi ^ lo) < 8; if (isShiny !== shiny) continue;
+    m.pid = pid; return true;
+  }
+  return false;
+}
+$('#e-sp').onchange = (e) => { const m = edit.m; m.moves = m.moves.some(Boolean) ? m.moves : [0, 0, 0, 0]; setSpecies(m, +e.target.value); fill(); };
+$('#e-lv').onchange = (e) => { edit.m.level = Math.max(1, Math.min(100, +e.target.value || 1)); stats(); };
+$('#e-nat').onchange = (e) => { const m = edit.m; repid(m, +e.target.value, !!m.shiny); m.nature = m.pid % 25; stats(); };
+$('#e-ab').onchange = (e) => { edit.m.abilityNum = +e.target.value; };
+$('#e-item').onchange = (e) => { edit.m.item = +e.target.value; };
+$('#e-fr').onchange = (e) => { edit.m.friendship = Math.max(0, Math.min(255, +e.target.value || 0)); };
+$('#e-nick').onchange = (e) => { edit.m.nickname = e.target.value.toUpperCase() === e.target.value ? e.target.value : e.target.value; };
+$('#e-maxiv').onclick = () => { edit.m.ivs = [31, 31, 31, 31, 31, 31]; stats(); };
+$('#e-clrev').onclick = () => { edit.m.evs = [0, 0, 0, 0, 0, 0]; stats(); };
+$('#e-shiny').onclick = () => { const m = edit.m; if (repid(m, m.pid % 25, true)) { m.shiny = true; stats(); } };
+$('#e-heal').onclick = () => { edit.m.status = 0; edit.m.pp = edit.m.moves.map((x) => (x && D.moves[x] ? D.moves[x].pp : 0)); edit.m.healed = true; $('#e-info').textContent = 'Healed (HP, PP, status).'; };
+$('#e-cancel').onclick = () => $('#dlg').close();
+$('#e-del').onclick = () => {
+  const w = edit.w;
+  if (w[0] === 'p') { const P = Gen3.party(S); P.splice(+w.slice(1), 1); const L = Gen3.LAYOUT[S.game]; S.sb1.fill(0, L.party, L.party + 600); S.sb1[L.partyCount] = 0; P.forEach((m, i) => Gen3.setPartyMon(S, i, m)); S.sb1[L.partyCount] = P.length; }
+  else { const [b, i] = w.slice(1).split(':').map(Number); Gen3.setBoxMon(S, b, i, null); }
+  $('#dlg').close(); mark(); render();
+};
+$('#e-ok').onclick = () => {
+  const m = edit.m, sp = D.species[m.species]; if (!sp) return;
+  m.nature = m.pid % 25; const keepHp = m.hp, oldMax = m.stats ? m.stats[0] : 0;
+  if (m.species !== edit.sp0 || Gen3.levelFor(sp.growth, m.exp) !== m.level) Gen3.setLevel(D, m, m.level);
+  else m.stats = Gen3.calcStats(sp, m, m.level);
+  if (!m.healed && keepHp !== undefined && oldMax) m.hp = Math.min(m.stats[0], Math.max(keepHp ? 1 : 0, keepHp + (m.stats[0] - oldMax)));
+  m.shiny = (((m.otid >>> 16) ^ (m.otid & 0xFFFF) ^ (m.pid >>> 16) ^ (m.pid & 0xFFFF)) < 8);
+  if (!sp) return;
+  const w = edit.w;
+  if (w[0] === 'p') Gen3.setPartyMon(S, Math.min(+w.slice(1), Gen3.party(S).length), m);
+  else { const [b, i] = w.slice(1).split(':').map(Number); Gen3.setBoxMon(S, b, i, m); }
+  $('#dlg').close(); mark(); render();
+};
+$('#tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; render(); } };
+$('#close').onclick = () => { if (dirty && !confirm('Leave without applying your edits?')) return; B && B.close(); };
+$('#apply').onclick = async () => {
+  const bytes = Gen3.writeSave(S);
+  const chk = Gen3.parseSave(bytes, D.game); if (!chk.ok) { alert('Something went wrong building the save; nothing was changed.'); return; }
+  const r = await B.write(bytes);
+  if (r && r.ok) { dirty = false; $('#apply').disabled = true; $('#status').textContent = 'Applied. The game restarted: choose CONTINUE. (Your previous save is kept as a backup.)'; $('#status').className = 'ok'; S = Gen3.parseSave(bytes, D.game); render(); }
+};
+// ---------------------------------------------------------------- Gen 3 battle (vs computer / 2 players on one phone)
+const MOVECOL = { grey: '#8a90a2', green: '#4cd17a', red: '#ff6b6b', yellow: '#ffcc4d', orange: '#ff9a3a' };
+const STAGES = ['', 'Atk', 'Def', 'Spe', 'SpA', 'SpD', 'Acc', 'Eva'];
+const Bt = {
+  b: null, mode: 'ai', who: 0, pend: [null, null], opts: { team: 'party', foe: 'random', level: 'match', legends: false, size: 6 },
+  myTeam() {
+    if (this.opts.team === 'party' && S) return Gen3.party(S).filter((m) => !m.bad && !m.isEgg).map((m) => Gen3.derive(D, m));
+    const lv = this.level(); return Gen3Battle.randomTeam(D, this.opts.size, lv, Date.now() & 0xffffff, { legends: this.opts.legends }).map((m) => Gen3.derive(D, m));
+  },
+  level() { if (this.opts.level !== 'match') return +this.opts.level; if (S) { const P = Gen3.party(S).filter((m) => !m.bad); if (P.length) return Math.round(P.reduce((a, m) => a + m.level, 0) / P.length); } return 30; },
+  setLv(team) { if (this.opts.level === 'match') return team; return team.map((m) => { const c = { ...m }; Gen3.setLevel(D, c, +this.opts.level); c.calc = c.stats; return c; }); },
+  render() {
+    const M = $('#main');
+    if (!this.b) {
+      M.innerHTML = `<div class="bt"><h3>Battle</h3><p class="dim">Gen 3 rules from your game: physical/special by type, natures, IVs/EVs, abilities and common held items. Move data comes from your ROM.</p>
+        <div class="row"><label class="f">Your team <select id="b-team"><option value="party"${S ? '' : ' disabled'}>My party (from the save)</option><option value="random">Random team</option></select></label>
+        <label class="f">Opponent <select id="b-mode"><option value="ai">Computer</option><option value="local">2 players on this phone</option></select></label></div>
+        <div class="row"><label class="f">Level <select id="b-lv"><option value="match">Keep levels (computer matches my average)</option><option value="50">Everyone Lv50</option><option value="100">Everyone Lv100</option></select></label>
+        <label class="f">Team size <select id="b-size"><option>6</option><option>3</option><option>1</option></select></label>
+        <label class="row" style="margin-top:16px"><input type="checkbox" id="b-leg"> Legendaries in random teams</label></div>
+        <div class="row"><button class="primary" id="b-go">Start battle</button></div></div>`;
+      $('#b-team').value = S ? this.opts.team : 'random'; $('#b-mode').value = this.mode; $('#b-lv').value = this.opts.level; $('#b-size').value = this.opts.size; $('#b-leg').checked = this.opts.legends;
+      $('#b-go').onclick = () => {
+        this.opts = { team: $('#b-team').value, level: $('#b-lv').value, size: +$('#b-size').value, legends: $('#b-leg').checked }; this.mode = $('#b-mode').value;
+        let t0 = this.setLv(this.myTeam()).slice(0, this.opts.size);
+        const t1 = this.setLv(Gen3Battle.randomTeam(D, this.opts.size, this.level(), (Date.now() * 7) & 0xffffff, { legends: this.opts.legends }).map((m) => Gen3.derive(D, m)));
+        if (!t0.length) { alert('Your party is empty.'); return; }
+        this.b = new Gen3Battle.Battle(D, [t0, t1], { seed: Date.now() & 0x7fffffff, names: this.mode === 'ai' ? ['You', 'Computer'] : ['Player 1', 'Player 2'] });
+        this.who = 0; this.pend = [null, null]; this.render();
+      };
+      return;
+    }
+    const b = this.b;
+    if (this.mode === 'local' && this.handoff) { M.innerHTML = `<div class="pass"><p>Hand the phone to <b>${esc(b.side[this.who].name)}</b>.</p><button class="primary" id="b-ready">I'm ${esc(b.side[this.who].name)}, show my moves</button></div>`; $('#b-ready').onclick = () => { this.handoff = false; this.render(); }; return; }
+    const me = this.mode === 'local' ? this.who : 0, fo = 1 - me;
+    const card = (i, mine) => {
+      const m = b.mon(i), f = Math.max(0, m.hp / m.maxHP), col = f > 0.5 ? '#4cd17a' : f > 0.2 ? '#ffcc4d' : '#ff6b6b';
+      const st = m.st.map((v, k) => (k && v ? `${STAGES[k]}${v > 0 ? '+' : ''}${v}` : '')).filter(Boolean).join(' ');
+      const balls = b.side[i].team.map((x) => `<span style="color:${x.hp <= 0 ? '#555' : x.status ? '#ffcc4d' : '#4cd17a'}">●</span>`).join('');
+      return `<div class="card"><b>${esc(m.name)}</b> <span class="dim">Lv${m.level}</span> ${tyHTML(m.types)}${m.status ? `<span class="badge" style="background:#5b3a8c">${m.status.toUpperCase()}</span>` : ''} <span style="float:right">${balls}</span>
+        <div class="hp"><div style="width:${f * 100}%;background:${col}"></div></div>
+        <span class="dim">${mine ? `${m.hp}/${m.maxHP} HP` : `${Math.round(f * 100)}% HP`} · ${esc(D.abilities[m.ability] || '')}${m.item ? ' · @' + esc(m.item) : ''}${st ? ' · ' + st : ''}${m.conf ? ' · confused' : ''}${m.sub ? ' · substitute' : ''}</span></div>`;
+    };
+    let h = `<div class="bt">${card(fo, false)}${card(me, true)}`;
+    if (b.over >= 0) h += `<div class="card"><b class="${b.over === me || this.mode === 'local' ? 'ok' : 'bad'}">${esc(b.over === 0 && this.mode === 'ai' ? 'You win!' : b.over === 1 && this.mode === 'ai' ? 'The computer wins.' : b.side[b.over].name + ' wins!')}</b> <button id="b-new">New battle</button></div>`;
+    else {
+      const o = b.options(me), m = b.mon(me), f = b.mon(fo);
+      if (o.forced) h += `<div class="row"><button class="primary" id="b-cont">Continue</button></div>`;
+      else {
+        if (!o.mustSwitch) {
+          h += '<div class="mvgrid">';
+          if (o.struggle) h += `<button class="mvb" data-m="0"><b>Struggle</b><small>no PP left</small></button>`;
+          else m.moves.forEach((x, k) => {
+            const mv = D.moves[x.id]; if (!mv) return; const ok = o.moves[k].ok;
+            const type = b.effType(mv, me);
+            let cls = 'yellow', info = 'STATUS', dmg = '';
+            if (mv.power || [87, 41, 130, 40, 88].includes(mv.effect)) {
+              const c = b.calc(me, fo, mv, true); const e = c.eff;
+              cls = e === 0 ? 'red' : e > 1 ? 'green' : e < 1 ? 'orange' : 'grey';
+              const phys = Gen3.PHYSICAL_TYPES.has(type); info = phys ? 'PHYS' : 'SPEC';
+              if (e) dmg = ` · ~${Math.round(c.dmg * 85 / 100 * 100 / f.maxHP)}-${Math.round(c.dmg * 100 / f.maxHP)}%`; else dmg = ' · no effect';
+            }
+            h += `<button class="mvb" data-m="${k}" ${ok ? '' : 'disabled'} style="border-color:${MOVECOL[cls]}"><b style="color:${MOVECOL[cls]}">${esc(mv.name)}<span class="badge" style="background:${info === 'PHYS' ? '#ffb27a' : info === 'SPEC' ? '#9ab8ff' : '#ffcc4d'};color:#111">${info}</span></b><small>${Gen3.TYPES[type]} · ${mv.power || '-'} pow · ${mv.acc || '-'} acc · PP ${x.pp}/${mv.pp}${dmg}</small></button>`;
+          });
+          h += '</div>';
+        }
+        if (o.switches.length) {
+          h += `<p class="dim" style="margin:8px 0 4px">${o.mustSwitch ? 'Choose your next Pokémon:' : 'Switch:'}</p><div class="swgrid">`;
+          for (const k of o.switches) { const x = b.side[me].team[k]; h += `<button class="swb" data-s="${k}"><b>${esc(x.name)}</b> Lv${x.level} ${tyHTML(x.types)}<small>${x.hp}/${x.maxHP} HP${x.status ? ' · ' + x.status.toUpperCase() : ''} · ${x.moves.map((y) => D.moves[y.id] ? D.moves[y.id].name : '').join(', ')}</small></button>`; }
+          h += '</div>';
+        }
+      }
+    }
+    h += `<div class="blog" id="b-log">${b.log.slice(-120).map((l) => `<div class="${l.c}">${esc(l.t)}</div>`).join('')}</div><div class="row"><button id="b-quit">End battle</button></div></div>`;
+    M.innerHTML = h; const lg = $('#b-log'); lg.scrollTop = lg.scrollHeight;
+    M.querySelectorAll('[data-m]').forEach((x) => x.onclick = () => this.choose(me, { move: +x.dataset.m }));
+    M.querySelectorAll('[data-s]').forEach((x) => x.onclick = () => this.choose(me, { switch: +x.dataset.s }));
+    const c = $('#b-cont'); if (c) c.onclick = () => this.choose(me, {});
+    const nb = $('#b-new'); if (nb) nb.onclick = () => { this.b = null; this.render(); };
+    $('#b-quit').onclick = () => { if (b.over >= 0 || confirm('End this battle?')) { this.b = null; this.render(); } };
+  },
+  choose(i, c) {
+    const b = this.b; this.pend[i] = c;
+    const need = (k) => { const o = b.options(k); return b.mon(0).hp <= 0 || b.mon(1).hp <= 0 ? b.mon(k).hp <= 0 && o.switches.length > 0 : true; };
+    if (this.mode === 'ai') { if (need(1)) this.pend[1] = b.ai(1); }
+    else if (need(1 - i) && !this.pend[1 - i]) { this.who = 1 - i; this.handoff = true; this.render(); return; }
+    b.play(this.pend[0], this.pend[1]); this.pend = [null, null];
+    // after the turn: whoever must pick a replacement goes next
+    if (this.mode === 'local' && b.over < 0) { const nxt = [0, 1].find((k) => b.mon(k).hp <= 0) ?? 0; if (b.mon(0).hp > 0 && b.mon(1).hp > 0) { this.who = 0; this.handoff = true; } else { this.who = nxt; this.handoff = true; } }
+    if (this.mode === 'ai' && b.over < 0 && b.mon(1).hp <= 0 && b.mon(0).hp > 0) { b.play(null, b.ai(1)); }
+    this.render();
+  },
+};
+init();
+</script>
+</body>
+</html>

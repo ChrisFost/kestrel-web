@@ -149,7 +149,7 @@ private:
     std::vector<uint8_t> eeprom_;
     int eeprom_bits_ = 0;            // address width (6 or 14), 0 = unknown
     std::vector<uint8_t> ee_in_;     // bits received
-    std::vector<uint8_t> ee_out_; size_t ee_out_pos_ = 0;
+    std::vector<uint8_t> ee_out_; uint32_t ee_out_pos_ = 0;
     uint16_t eeprom_read();
     void eeprom_write(uint16_t v);
     void eeprom_dma_hint(int count);

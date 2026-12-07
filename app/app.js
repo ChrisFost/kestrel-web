@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v37 (Dec 7)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v38 (Dec 7)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -709,9 +709,7 @@ const Player = {
     this.ctx2d = cv.getContext('2d'); this.img = this.ctx2d.createImageData(this.w, this.h);
     document.body.classList.toggle('gba', game.system === 'gba');
     document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' ? 'visible' : 'hidden');
-    // menu: the Gen 1 save editor only fits Game Boy Pokémon; the battle simulator works from any game
-    $('#menu-sheet [data-act=editor]').classList.toggle('hidden', game.system === 'gba');
-    $('#menu-sheet [data-act=battle]').textContent = game.system === 'gba' ? 'Gen 1 battle (vs computer, 2 players, room code)…' : 'Battle (rules, vs computer, 2 players, room code)…';
+    // menu: the editor shows for Gen 1 and Gen 3 Pokémon (Assist.start decides); the battle simulator works from any game
     $('#library').classList.add('hidden'); $('#player').classList.remove('hidden');
     $('#menu-title').textContent = game.name;
     $('#play-title').textContent = game.name + (this.profile && this.profile !== 'Player 1' ? '  ·  ' + this.profile : '');
@@ -870,13 +868,20 @@ $('#type-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { C
 const hex = (c) => '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6);
 const Assist = {
   ok: false, data: null, frame: 0, guide: true, tab: 'main', mapSerial: -1, mapCanvas: null,
+  g3: false,
   async start() {
-    this.ok = !!(Core && Core.m._k_assist_ok());
+    this.g3 = Player.game && Player.game.system === 'gba' ? await G3.start(Player.game) : false;
+    this.ok = this.g3 || !!(Core && Core.m._k_assist_ok());
     this.guide = await setting('guide', true);
-    if (this.ok) Core.m._k_assist_guide(this.guide ? 1 : 0);
+    if (this.ok && !this.g3) Core.m._k_assist_guide(this.guide ? 1 : 0);
     document.body.classList.toggle('assist', this.ok);
     $('#info-strip').classList.toggle('hidden', !this.ok);
-    $('#menu-sheet [data-act=guide]').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=guide]').classList.toggle('hidden', !this.ok || this.g3);
+    $('#panels-tabs [data-tab=area]').classList.toggle('hidden', this.g3);
+    $('#panels-tabs [data-tab=guide]').textContent = this.g3 ? 'Guide' : 'Guide map';
+    $('#menu-sheet [data-act=editor]').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=battle]').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=battle]').textContent = this.g3 ? 'Battle (Gen 3 rules, vs computer, 2 players)…' : 'Battle (rules, vs computer, 2 players, room code)…';
     $('#menu-sheet [data-act=panels]').classList.toggle('hidden', !this.ok);
     this.data = null; this.mapSerial = -1; this.clearOverlay();
     Player.layout();
@@ -890,7 +895,7 @@ const Assist = {
   },
   tick(force) {
     if (!this.ok || (!force && ++this.frame % 8 !== 0)) return;
-    try { this.data = JSON.parse(Core.m.UTF8ToString(Core.m._k_assist_json())); } catch (e) { return; }
+    try { this.data = this.g3 ? G3.data() : JSON.parse(Core.m.UTF8ToString(Core.m._k_assist_json())); } catch (e) { if (this.g3) console.log(e); return; }
     this.drawOverlay(); this.renderStrip();
     if (!$('#panels-sheet').classList.contains('hidden')) this.renderPanels();
   },
@@ -921,7 +926,8 @@ const Assist = {
     const d = this.data, el = $('#info-strip');
     if (!d || !d.ok) { el.innerHTML = ''; return; }
     let h = '';
-    if (d.battle) h = d.panels.card.lines.length ? this.panelHTML(d.panels.card, false) : '<div class="pl dim">Open FIGHT to see the move under the cursor. Tap for the full battle panel.</div>';
+    if (d.gen3) h = this.panelHTML(d.panels.card, false) || '<div class="pl dim">Tap for panels.</div>';
+    else if (d.battle) h = d.panels.card.lines.length ? this.panelHTML(d.panels.card, false) : '<div class="pl dim">Open FIGHT to see the move under the cursor. Tap for the full battle panel.</div>';
     else if (this.guide) h = this.panelHTML({ ...d.panels.guide, lines: d.panels.guide.lines.filter((l) => !/^G: path|^ *Shift\+T/.test((l.s[0] || [''])[0])).slice(0, 6) }, false);
     else h = '<div class="pl dim">Guide is off. Tap ☰ for panels.</div>';
     if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
@@ -931,6 +937,7 @@ const Assist = {
     const P = d.panels, t = this.tab;
     let h = '';
     if (t === 'main') h = this.panelHTML(d.battle ? P.battle : P.party);
+    else if (t === 'guide' && d.gen3) h = this.panelHTML(P.guide);
     else if (t === 'guide') h = this.panelHTML({ ...P.guide, lines: P.guide.lines.filter((l) => !/^G: path|^ *Shift\+T/.test((l.s[0] || [''])[0])) }) + '<canvas id="minimap"></canvas><div class="row"><button data-act="tgt-prev">◀ Target</button><button data-act="tgt-reset">Suggested</button><button data-act="tgt-next">Target ▶</button></div>';
     else if (t === 'area') h = this.panelHTML(P.area);
     else if (t === 'dex') h = this.panelHTML(P.dex);
@@ -987,11 +994,23 @@ window.KestrelEditorBackend = {
   async rom() { const r = Player.game && await DB.get('roms', Player.game.id); return r ? new Uint8Array(r) : null; },
   close() { closeSheets(); Player.resume(); },
 };
+// Gen 3 editor backend: edits the battery save, then restarts the game so it loads the edited save
+window.KestrelGen3Backend = {
+  async rom() { const r = Player.game && await DB.get('roms', Player.game.id); return r ? new Uint8Array(r) : null; },
+  async save() { const b = Core.save(); return b && b.length ? b : null; },
+  async write(bytes) {
+    const old = Core.save(); // one backup of the save from before the last edit
+    if (old && old.length) await DB.put('saves', { data: old.buffer, updated: Date.now() }, Player.skey + ':before-edit');
+    Core.setSave(bytes); Core.m._k_reset(); Player.flushSave(true); G3.saveT = 0;
+    return { ok: true };
+  },
+  close() { closeSheets(); Player.resume(); },
+};
 const Editor = {
   open(tab) {
-    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/PureRGB'); return; }
+    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/PureRGB and Ruby/Sapphire/Emerald/FireRed/LeafGreen'); return; }
     Player.pause();
-    $('#editor-frame').src = 'editor/editor.html?v=' + Date.now() + (tab ? '#' + tab : '');
+    $('#editor-frame').src = (Assist.g3 ? 'editor/gen3editor.html?v=' : 'editor/editor.html?v=') + Date.now() + (tab ? '#' + tab : '');
     openSheet('#editor-sheet');
   },
 };
