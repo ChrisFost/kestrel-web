@@ -11,6 +11,7 @@
 #include "../../src/common/rewind.h"
 #include "../../src/gb/name_typer.h"
 #include "../../src/gb/gen1_assist.h"
+#include "../../src/gba/gen3_walk.h"
 
 namespace {
 
@@ -35,6 +36,10 @@ std::vector<uint8_t> g_buf, g_out;
 int g_system = 0; // 1 = GB/GBC, 2 = GBA
 gb::NameTyper g_typer;
 uint8_t g_gb_keys = 0;
+uint16_t g_gba_keys = 0;
+gen3::Walk g_walk3;   // tap to walk, GBA Pokémon
+std::string g_walk_msg;
+bool g_np_active_c();
 std::unique_ptr<gen1::Assist> g_assist_p;
 #define g_assist (*g_assist_p)
 bool g_assist_on = false;
@@ -62,6 +67,7 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
         g_gba->set_sample_rate(48000);
         if (!g_gba->load(std::move(rom), bios.empty() ? nullptr : &bios, &err)) { g_gba.reset(); return 0; }
         g_rgba.assign(gba::kWidth * gba::kHeight, 0);
+        g_walk3.attach(*g_gba);
     } else {
         g_gb.reset(new gb::GameBoy());
         if (!g_gb->load(std::move(rom), gb::Model::Auto, &err)) { g_gb.reset(); return 0; }
@@ -140,6 +146,7 @@ EMSCRIPTEN_KEEPALIVE const char* k_title() {
 
 // keys: GBA KEYINPUT bit order (A B Select Start Right Left Up Down R L)
 EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
+    g_gba_keys = (uint16_t)k;
     if (g_gba) g_gba->set_keys((uint16_t)k);
     if (g_gb) {
         uint8_t m = 0;
@@ -150,9 +157,11 @@ EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
 }
 
 EMSCRIPTEN_KEEPALIVE void k_run_frame() {
-    if (g_gba) g_gba->run_frame();
+    if (g_gba) { if (g_walk3.active()) g_gba->set_keys(g_walk3.keys(*g_gba, g_gba_keys)); g_gba->run_frame(); }
     else if (g_gb) {
-        g_gb->set_buttons(g_typer.busy() ? g_typer.tick(*g_gb) : g_gb_keys); g_gb->run_frame();
+        uint8_t b = g_gb_keys;
+        if (g_assist_on && g_assist.walking()) b = g_assist.walk_buttons(*g_gb, b);
+        g_gb->set_buttons(g_typer.busy() ? g_typer.tick(*g_gb) : b); g_gb->run_frame();
         if (g_assist_on) g_assist.update(*g_gb);
     }
     if (!g_link.up && ++g_rewind_tick >= 8) {
@@ -242,6 +251,30 @@ EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
     return g_gba ? g_gba->load_state(d) : (g_gb ? g_gb->load_state(d) : 0);
 }
 
+// ---------------- tap to walk (Pokémon Gen 1 + Gen 3). x, y = pixel on the game screen.
+// Returns "" when the player starts walking, else a short reason to show.
+EMSCRIPTEN_KEEPALIVE const char* k_walk_tap(int x, int y) {
+    if (g_gba) g_walk_msg = g_np_active_c() ? "Not while linked" : g_walk3.start(*g_gba, x, y);
+    else if (g_gb && g_assist_on) g_walk_msg = g_assist.walk_to(*g_gb, x, y);
+    else g_walk_msg = "Tap to walk works in the Pokémon games";
+    return g_walk_msg.c_str();
+}
+// 0 = no Pokémon game, 1 = supported
+EMSCRIPTEN_KEEPALIVE int k_walk_ok() { return (g_gba && g_walk3.supported()) || (g_gb && g_assist_on) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int k_walk_active() { return g_gba ? g_walk3.active() : (g_gb && g_assist_on && g_assist.walking()); }
+EMSCRIPTEN_KEEPALIVE void k_walk_cancel() { if (g_gba) g_walk3.cancel(""); if (g_gb && g_assist_on) g_assist.walk_cancel(""); }
+// why the last walk ended ("" = arrived)
+EMSCRIPTEN_KEEPALIVE const char* k_walk_status() { g_walk_msg = g_gba ? g_walk3.status : (g_gb && g_assist_on ? g_assist.walk_status : ""); return g_walk_msg.c_str(); }
+// target cell's top-left on screen (x | y << 16, both + 1024), 0 when none
+EMSCRIPTEN_KEEPALIVE int k_walk_marker() {
+    int x, y;
+    if (g_gba && g_walk3.active()) { x = g_walk3.target_x; y = g_walk3.target_y; }
+    else if (g_gb && g_assist_on && g_assist.walking()) { x = g_assist.walk_marker_x; y = g_assist.walk_marker_y; }
+    else return 0;
+    if (x < -512 || y < -512 || x > 512 || y > 512) return 0;
+    return (x + 1024) | (y + 1024) << 16;
+}
+
 // bulk read for the Gen 3 panels (EWRAM/IWRAM); result in g_out, length k_out_len()
 EMSCRIPTEN_KEEPALIVE uint8_t* k_mem(int a, int n) {
   g_out.resize(n > 0 ? n : 0);
@@ -269,3 +302,5 @@ EMSCRIPTEN_KEEPALIVE int k_link_stalled() { return g_gb && g_link.up && g_gb->li
 EMSCRIPTEN_KEEPALIVE uint8_t* k_link_out() { g_out = g_link.out; g_link.out.clear(); return g_out.data(); }
 
 }
+
+namespace { bool g_np_active_c() { return k_np_active() != 0; } }

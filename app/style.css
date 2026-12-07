@@ -218,3 +218,6 @@ body.gba .round { width: 74px; height: 74px; }
   body.land-big .pad .btn, body.land-big .dpad, body.land-big .stick { opacity: 0.5; }
   body.land-big .pad .btn.on { opacity: 0.85; }
 }
+
+/* tap to walk: the game screen takes taps (the wrap stays click-through in landscape) */
+body.tapwalk #screen { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

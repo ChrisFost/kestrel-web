@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v38 (Dec 7)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v39 (Dec 7)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -805,6 +805,7 @@ const Player = {
         const fp = Core.m._k_frame();
         this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
         this.ctx2d.putImageData(this.img, 0, 0);
+        TapWalk.draw(this.ctx2d);
         Assist.tick(false);
       }
     };
@@ -1315,6 +1316,7 @@ $('#btn-settings').addEventListener('click', async () => {
   $('#set-haptic').checked = await setting('click', false);
   $('#set-padmode').value = Pad.mode;
   $('#set-landbig').checked = document.body.classList.contains('land-big');
+  $('#set-tapwalk').checked = TapWalk.on;
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
     const est = await navigator.storage.estimate();
@@ -1326,6 +1328,7 @@ $('#btn-settings').addEventListener('click', async () => {
 $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.value.trim()));
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
+$('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk on: tap where you want to go' : 'Tap to walk off'); });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1344,12 +1347,52 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   }
 });
 
+// ------------------------------------------------------------------ tap to walk (Pokémon Gen 1 + Gen 3)
+// Tap a spot on the game screen: the core finds a path on the game's own map (from your ROM/RAM) and
+// presses the D-pad for you. Any button you press stops it; menus, text and battles stop it too.
+const TapWalk = {
+  on: true, was: false,
+  init() {
+    $('#screen').addEventListener('pointerdown', (e) => {
+      if (!this.on || !Player.game || !Core || !Core.m._k_walk_tap) return;
+      e.preventDefault();
+      if (!Core.m._k_walk_ok()) { if (!this.toldNo) { this.toldNo = true; toast('Tap to walk works in Pokémon Red/Blue/PureRGB, Ruby, Sapphire, Emerald, FireRed and LeafGreen'); } return; }
+      const r = e.currentTarget.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
+      const msg = Core.m.UTF8ToString(Core.m._k_walk_tap(x, y));
+      if (msg) toast(msg, 1600);
+      this.was = !!Core.m._k_walk_active();
+    });
+  },
+  set(on) { this.on = on; document.body.classList.toggle('tapwalk', on); if (!on && Core && Core.m._k_walk_cancel) Core.m._k_walk_cancel(); },
+  // after each shown frame: a marker on the target, and a note when a walk ends early
+  draw(ctx) {
+    if (!Core || !Core.m._k_walk_active) return;
+    const act = !!Core.m._k_walk_active();
+    if (act) {
+      const m = Core.m._k_walk_marker();
+      if (m) {
+        const x = (m & 0xFFFF) - 1024, y = (m >>> 16) - 1024, t = performance.now() / 160;
+        ctx.save(); ctx.globalAlpha = 0.65 + 0.25 * Math.sin(t);
+        ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, y + 1.5, 13, 13);
+        ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 1; ctx.strokeRect(x + 1.5, y + 1.5, 13, 13);
+        ctx.restore();
+      }
+    } else if (this.was) {
+      const why = Core.m.UTF8ToString(Core.m._k_walk_status());
+      if (why && !/pressed a button/.test(why)) toast(why, 1400);
+    }
+    this.was = act;
+  },
+};
+
 // ------------------------------------------------------------------ boot
 (async function boot() {
   await DB.open();
   Pad.init();
   Pad.click = await setting('click', false);
   Pad.setMode(await setting('padMode', 'dpad'));
+  TapWalk.init(); TapWalk.set(!!(await setting('tapWalk', true)));
   document.body.classList.toggle('land-big', !!(await setting('landBig', false)));
   const relayDefault = window.KESTREL_RELAY || '';
   if (relayDefault && !(await setting('relay', ''))) await setSetting('relay', relayDefault);

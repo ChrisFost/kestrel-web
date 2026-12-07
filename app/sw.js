@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Game files and saves live in IndexedDB, never here.
-const VERSION = 'kestrel-v38';
+const VERSION = 'kestrel-v39';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'zip.js', 'audio-worklet.js', 'kestrel-core.js', 'kestrel-core.wasm',
   'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'cheats/index.json', 'cheats/pureblue.cht', 'config.js',
   'editor/editor.html', 'editor/gen3.js', 'editor/gen3battle.js', 'editor/gen3editor.html', 'gen3ui.js', 'editor/gen1save.js', 'editor/gen1layout.js', 'editor/gen1pic.js', 'editor/battle-engine.js', 'editor/battle.js',
