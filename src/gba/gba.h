@@ -37,6 +37,11 @@ public:
     std::vector<uint8_t> save_state() const;
     bool load_state(const std::vector<uint8_t>& s);
 
+    // cheats: CodeBreaker (unencrypted "3AAAAAAA 00VV" / "8AAAAAAA VVVV") or raw "AAAAAAAA:VV[VV[VVVV]]",
+    // written to memory after every frame
+    bool add_cheat_code(const std::string& code);
+    void clear_cheats() { cheats_.clear(); }
+
     // debug
     uint32_t reg(int i) const { return r_[i]; }
     uint64_t total_cycles = 0;
@@ -144,6 +149,10 @@ private:
     uint8_t gpio_read(uint32_t a);
     void rtc_latch_time();
     void rtc_command_done();
+
+    struct Cheat { uint32_t addr, val; int size; };
+    std::vector<Cheat> cheats_;
+    void apply_cheats();
 
     // ---------------- serial (no link partner yet) ----------------
     void sio_start();

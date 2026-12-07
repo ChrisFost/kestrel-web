@@ -140,10 +140,12 @@
 
 <div id="cheat-sheet" class="sheet hidden">
   <h2>Cheats</h2>
-  <p class="small">Import a cheat list (.cht) for this game, then tick the ones you want. Game Boy / Game Boy Color only for now.</p>
+  <p class="small">Tick the ones you want, import a list (.cht), or add your own code below. Game Boy: GameShark / Game Genie. GBA: CodeBreaker (unencrypted) or address:value.</p>
   <input id="cheat-search" placeholder="Search cheats and tools (e.g. edit pokemon, spawn, bag, money)">
   <div id="cheat-list" class="cheat-list"></div>
+  <div class="row"><input id="cheat-new-name" placeholder="Name (e.g. Infinite money)"><input id="cheat-new-code" placeholder="Code" autocapitalize="characters"></div>
   <div class="row">
+    <button data-act="add-code">Add code</button>
     <label class="btn-like">Import list…<input id="file-cht" type="file" hidden></label>
     <button data-act="close">Done</button>
   </div>
@@ -224,6 +226,7 @@
     </select>
     <span class="small">Saved on this phone. Your thumb keeps steering even if it slides off the D-pad or joystick.</span>
   </label>
+  <label class="field check"><input type="checkbox" id="set-landbig"> Landscape: biggest screen (see-through buttons over its edges)</label>
   <label class="field check"><input id="set-haptic" type="checkbox"> Button click sound</label>
   <label class="field">GBA BIOS (optional, your own dump)
     <span class="small" id="bios-status">Not set: the built-in replacement is used.</span>

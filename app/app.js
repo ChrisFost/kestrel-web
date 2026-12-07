@@ -508,7 +508,6 @@ const Cheats = {
   },
   async forGame(game) {
     this.list = null; this.enabled = [];
-    if (game.system === 'gba') return;
     const custom = await setting('cht:' + game.id, null);
     if (custom) { const l = this.parse(custom, game.romKey); l.match = true; this.list = l; }
     else {
@@ -529,10 +528,30 @@ const Cheats = {
     if (!this.list) return 0;
     let n = 0;
     for (const c of this.list.cheats) if (this.enabled.includes(c.name)) {
-      for (const code of c.codes) { const p = Core.m.stringToNewUTF8(code); Core.m._k_cheat_add(p); Core.m._free(p); }
+      for (const code of this.codes(c.codes)) { const p = Core.m.stringToNewUTF8(code); Core.m._k_cheat_add(p); Core.m._free(p); }
       n++;
     }
     return n;
+  },
+  // GBA CodeBreaker codes are written "82025BC4 03E7": put the two halves back together
+  codes(list) {
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (/^[0-9a-f]{8}$/i.test(list[i]) && /^[0-9a-f]{4}$/i.test(list[i + 1] || '')) { out.push(list[i] + ' ' + list[i + 1]); i++; } else out.push(list[i]);
+    }
+    return out;
+  },
+  // "Add code": keeps the game's own list and adds the new line to this game's custom list
+  async addCode(name, code) {
+    const g = Player.game; if (!g || !code.trim()) return;
+    const p = Core.m.stringToNewUTF8(code.trim()); const ok = Core.m._k_cheat_add(p); Core.m._free(p); this.apply();
+    if (!ok) { alert(g.system === 'gba' ? 'Kestrel can read CodeBreaker codes (like 82025BC4 03E7) and address:value (like 02025BC4:03E7). Encrypted GameShark / Action Replay codes are not supported yet.' : 'That does not look like a GameShark (8 digits) or Game Genie (6 or 9 digits) code.'); return; }
+    name = (name.trim() || code.trim()).replace(/[\[\]=]/g, ' ');
+    const cur = (await setting('cht:' + g.id, null)) || (this.list ? this.list.cheats.map((c) => `[${c.cat}] ${c.name} = ${c.codes.join(' ')}`).join('\n') : '');
+    await setSetting('cht:' + g.id, cur + `\n[Mine] ${name} = ${code.trim()}`);
+    await Cheats.forGame(g);
+    this.enabled = [...this.enabled, name]; await setSetting('cheats:' + Player.skey, this.enabled); this.apply();
+    this.render(); toast('Added and turned on: ' + name);
   },
   render(filter = '') {
     const box = $('#cheat-list'); box.innerHTML = '';
@@ -590,6 +609,9 @@ const Player = {
     this.ctx2d = cv.getContext('2d'); this.img = this.ctx2d.createImageData(this.w, this.h);
     document.body.classList.toggle('gba', game.system === 'gba');
     document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' ? 'visible' : 'hidden');
+    // menu: the Gen 1 save editor only fits Game Boy Pokémon; the battle simulator works from any game
+    $('#menu-sheet [data-act=editor]').classList.toggle('hidden', game.system === 'gba');
+    $('#menu-sheet [data-act=battle]').textContent = game.system === 'gba' ? 'Gen 1 battle (vs computer, 2 players, room code)…' : 'Battle (rules, vs computer, 2 players, room code)…';
     $('#library').classList.add('hidden'); $('#player').classList.remove('hidden');
     $('#menu-title').textContent = game.name;
     $('#play-title').textContent = game.name + (this.profile && this.profile !== 'Player 1' ? '  ·  ' + this.profile : '');
@@ -607,6 +629,15 @@ const Player = {
     const land = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
     const W = window.innerWidth, H = window.innerHeight;
     let maxW = W, maxH = land ? H : H * (Assist.ok ? 0.44 : 0.48);
+    if (land) {
+      // landscape: the screen sits between the two button columns and must never go under them
+      const dir = $(Pad.mode === 'dpad' ? '#dpad' : '#stick').getBoundingClientRect(), face = $('.face').getBoundingClientRect();
+      if (document.body.classList.contains('land-big')) maxW = W;
+      else if (dir.width && face.width) maxW = Math.max(W * 0.4, W - 2 * Math.max(dir.right, W - face.left) - 12);
+    } else if (this.w === 240) {
+      // GBA portrait: the wide screen uses the full width; leave room for L/R and the buttons
+      maxH = H * 0.42;
+    }
     let s = Math.min(maxW / this.w, maxH / this.h);
     if (s >= 2) s = Math.floor(s * 2) / 2; // crisp-ish
     cv.style.width = Math.floor(this.w * s) + 'px'; cv.style.height = Math.floor(this.h * s) + 'px';
@@ -1129,7 +1160,11 @@ $('#link-sheet').addEventListener('click', async (e) => {
 });
 
 $('#cheat-search').addEventListener('input', (e) => Cheats.render(e.target.value));
-$('#cheat-sheet').addEventListener('click', (e) => { if (e.target.dataset && e.target.dataset.act === 'close') { closeSheets(); Player.resume(); } });
+$('#cheat-sheet').addEventListener('click', async (e) => {
+  const act = e.target.dataset && e.target.dataset.act;
+  if (act === 'close') { closeSheets(); Player.resume(); }
+  else if (act === 'add-code') { await Cheats.addCode($('#cheat-new-name').value, $('#cheat-new-code').value); $('#cheat-new-name').value = ''; $('#cheat-new-code').value = ''; }
+});
 $('#file-cht').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const text = await f.text();
@@ -1149,6 +1184,7 @@ $('#btn-settings').addEventListener('click', async () => {
   $('#set-relay').value = await setting('relay', '');
   $('#set-haptic').checked = await setting('click', false);
   $('#set-padmode').value = Pad.mode;
+  $('#set-landbig').checked = document.body.classList.contains('land-big');
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
     const est = await navigator.storage.estimate();
@@ -1159,6 +1195,7 @@ $('#btn-settings').addEventListener('click', async () => {
 });
 $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.value.trim()));
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
+$('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1183,6 +1220,7 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   Pad.init();
   Pad.click = await setting('click', false);
   Pad.setMode(await setting('padMode', 'dpad'));
+  document.body.classList.toggle('land-big', !!(await setting('landBig', false)));
   const relayDefault = window.KESTREL_RELAY || '';
   if (relayDefault && !(await setting('relay', ''))) await setSetting('relay', relayDefault);
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;

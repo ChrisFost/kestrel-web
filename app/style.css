@@ -185,3 +185,36 @@ a.btn-like { text-decoration: none; color: inherit; text-align: center; }
 /* version number under the control buttons */
 .pad-ver { text-align: center; font-size: 11px; color: #5d6476; letter-spacing: 0.4px; pointer-events: none; margin-top: -4px; }
 @media (orientation: landscape) and (max-height: 600px) { .pad-ver { display: none; } }
+
+/* ---------- Game Boy Advance / SP layout (body.gba): L and R shoulders, wide screen ---------- */
+body.gba .shoulders { margin: 0 calc(-1 * (var(--safe-r) + 14px)) 0 calc(-1 * (var(--safe-l) + 14px)); }
+body.gba .shoulder { width: 36%; height: 46px; font-size: 18px; letter-spacing: 1px; background: #2d3240; }
+body.gba .shoulder[data-key="512"] { border-radius: 0 22px 22px 0; border-left: none; }
+body.gba .shoulder[data-key="256"] { border-radius: 22px 0 0 22px; border-right: none; }
+body.gba .shoulder.on { background: var(--btn-on); }
+body.gba .round { width: 74px; height: 74px; }
+@media (orientation: landscape) and (max-height: 600px) {
+  /* L and R in the top corners like the real shoulders; menu button under L; no title over the screen */
+  body.gba .shoulders { margin: 0; left: 0; right: 0; top: 0; }
+  body.gba .shoulder { width: calc(var(--safe-l) + 150px); height: 44px; }
+  body.gba .shoulder[data-key="256"] { width: calc(var(--safe-r) + 150px); }
+  body.gba .shoulder[data-key="512"] { padding-left: var(--safe-l); }
+  body.gba .shoulder[data-key="256"] { padding-right: var(--safe-r); }
+  body.gba .play-top { top: 52px; left: calc(var(--safe-l) + 4px); padding: 0; }
+  body.gba .play-title { display: none; }
+  body.gba .main-controls { transform: translateY(-38%); }
+  body.gba .round { width: 66px; height: 66px; }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  body.gba .main-controls { left: calc(var(--safe-l) + 10px); right: calc(var(--safe-r) + 10px); }
+  body.gba .dpad, body.gba .stick { width: 132px; height: 132px; }
+  body.gba .dpad-h { top: 44px; height: 44px; } body.gba .dpad-v { left: 44px; width: 44px; }
+  body.gba .stick-knob { width: 56px; height: 56px; margin: -28px 0 0 -28px; }
+  body.gba .face { width: 140px; height: 118px; }
+  body.gba .round { width: 62px; height: 62px; }
+  /* Settings > biggest screen: the game fills the height and the controls go see-through over its edges */
+  body.land-big #screen-wrap { z-index: 0; }
+  body.land-big .pad { z-index: 1; }
+  body.land-big .pad .btn, body.land-big .dpad, body.land-big .stick { opacity: 0.5; }
+  body.land-big .pad .btn.on { opacity: 0.85; }
+}

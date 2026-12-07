@@ -3,6 +3,7 @@
 #include "gba.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -680,29 +681,27 @@ uint8_t GBA::gpio_read(uint32_t o) {
 
 // ---------------------------------------------------------------- BIOS functions (HLE)
 
-static int32_t bios_arctan(int32_t i) {
-    int32_t a = -((i * i) >> 14);
-    int32_t b = ((0xA9 * a) >> 14) + 0x390;
-    b = ((b * a) >> 14) + 0x91C;
-    b = ((b * a) >> 14) + 0xFB6;
-    b = ((b * a) >> 14) + 0x16AA;
-    b = ((b * a) >> 14) + 0x2081;
-    b = ((b * a) >> 14) + 0x3651;
-    b = ((b * a) >> 14) + 0xA2F9;
-    return (i * b) >> 16;
+// 32-bit wrapping multiply, as the ARM MUL the real BIOS uses
+static inline int32_t m32(int32_t a, int32_t b) { return (int32_t)((uint32_t)a * (uint32_t)b); }
+static int32_t bios_arctan(int32_t i, int32_t* r1 = nullptr, int32_t* r3 = nullptr) {
+    int32_t a = -(m32(i, i) >> 14);
+    int32_t b = (m32(0xA9, a) >> 14) + 0x390;
+    for (int32_t k : {0x91C, 0xFB6, 0x16AA, 0x2081, 0x3651, 0xA2F9}) b = (m32(b, a) >> 14) + k;
+    if (r1) *r1 = a;
+    if (r3) *r3 = b;
+    return m32(i, b) >> 16;
 }
-
 static uint32_t bios_arctan2(int32_t x, int32_t y) {
     if (!y) return x >= 0 ? 0 : 0x8000;
     if (!x) return y >= 0 ? 0x4000 : 0xC000;
     if (y >= 0) {
-        if (x >= 0) { if (x >= y) return bios_arctan((y << 14) / x); }
-        else if (-x >= y) return bios_arctan((y << 14) / x) + 0x8000;
-        return 0x4000 - bios_arctan((x << 14) / y);
+        if (x >= 0) { if (x >= y) return bios_arctan((int32_t)((uint32_t)y << 14) / x); }
+        else if (-x >= y) return bios_arctan((int32_t)((uint32_t)y << 14) / x) + 0x8000;
+        return 0x4000 - bios_arctan((int32_t)((uint32_t)x << 14) / y);
     }
-    if (x <= 0) { if (-x > -y) return bios_arctan((y << 14) / x) + 0x8000; }
-    else if (x >= -y) return bios_arctan((y << 14) / x) + 0x10000;
-    return 0xC000 - bios_arctan((x << 14) / y);
+    if (x <= 0) { if (-x > -y) return bios_arctan((int32_t)((uint32_t)y << 14) / x) + 0x8000; }
+    else if (x >= -y) return bios_arctan((int32_t)((uint32_t)y << 14) / x) + 0x10000;
+    return 0xC000 - bios_arctan((int32_t)((uint32_t)x << 14) / y);
 }
 
 static int16_t sin_fx(int angle8) { return (int16_t)lround(std::sin(angle8 * 2 * M_PI / 256.0) * 16384.0); }
@@ -775,8 +774,8 @@ void GBA::swi(uint32_t n) {
         r_[0] = res;
         break;
     }
-    case 0x09: r_[0] = (uint32_t)bios_arctan((int32_t)(int16_t)r_[0]) & 0xFFFF; break;
-    case 0x0A: r_[0] = bios_arctan2((int32_t)(int16_t)r_[0], (int32_t)(int16_t)r_[1]) & 0xFFFF; r_[3] = 0x170; break;
+    case 0x09: { int32_t a, b; r_[0] = (uint32_t)bios_arctan((int32_t)r_[0], &a, &b); r_[1] = (uint32_t)a; r_[3] = (uint32_t)b; break; }
+    case 0x0A: r_[0] = bios_arctan2((int32_t)r_[0], (int32_t)r_[1]) & 0xFFFF; r_[3] = 0x170; break;
     case 0x0B: { // CpuSet
         uint32_t src = r_[0], dst = r_[1], c = r_[2];
         uint32_t cnt = c & 0x1FFFFF; bool fill = c & (1 << 24), w32 = c & (1 << 26);
@@ -809,7 +808,7 @@ void GBA::swi(uint32_t n) {
             int32_t sx = (int16_t)read16(s + 12), sy = (int16_t)read16(s + 14);
             int ang = read16(s + 16) >> 8;
             int32_t sn = sin_fx(ang), cs = cos_fx(ang);
-            int16_t pa = (int16_t)((cs * sx) >> 14), pb = (int16_t)((-sn * sx) >> 14);
+            int16_t pa = (int16_t)((cs * sx) >> 14), pb = (int16_t)(-((sn * sx) >> 14));
             int16_t pc = (int16_t)((sn * sy) >> 14), pd = (int16_t)((cs * sy) >> 14);
             write16(d, pa); write16(d + 2, pb); write16(d + 4, pc); write16(d + 6, pd);
             write32(d + 8, (uint32_t)(ox - (pa * cx + pb * cy)));
@@ -824,7 +823,7 @@ void GBA::swi(uint32_t n) {
             int ang = read16(s + 4) >> 8;
             int32_t sn = sin_fx(ang), cs = cos_fx(ang);
             write16(d, (uint16_t)((cs * sx) >> 14)); d += st;
-            write16(d, (uint16_t)((-sn * sx) >> 14)); d += st;
+            write16(d, (uint16_t)(-((sn * sx) >> 14))); d += st;
             write16(d, (uint16_t)((sn * sy) >> 14)); d += st;
             write16(d, (uint16_t)((cs * sy) >> 14)); d += st;
         }
@@ -920,6 +919,43 @@ void GBA::swi(uint32_t n) {
     last_bios_op_ = 0xE3A02004;
 }
 
+// ---------------------------------------------------------------- cheats
+
+bool GBA::add_cheat_code(const std::string& code) {
+    auto hexv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+    std::string a, v; bool colon = false;
+    for (char c : code) {
+        if (c == ':') { if (colon) return false; colon = true; continue; }
+        if (c == ' ' || c == '-' || c == '\t') { if (!colon && a.size() == 8) colon = true; continue; }
+        if (hexv(c) < 0) return false;
+        (colon ? v : a) += c;
+    }
+    if (a.size() != 8 || v.empty() || v.size() > 8) return false;
+    uint32_t addr = (uint32_t)strtoul(a.c_str(), nullptr, 16), val = (uint32_t)strtoul(v.c_str(), nullptr, 16);
+    bool raw = code.find(':') != std::string::npos;
+    if (!raw) { // CodeBreaker
+        int type = (int)(addr >> 28); addr &= 0x0FFFFFFF;
+        if (v.size() != 4) return false;
+        if (type == 0 || type == 1 || type == 9) return true; // master / enable codes: nothing to do here
+        if (type == 3) { cheats_.push_back({addr, val & 0xFF, 1}); return true; }
+        if (type == 8) { cheats_.push_back({addr & ~1u, val, 2}); return true; }
+        return false;
+    }
+    int size = v.size() <= 2 ? 1 : v.size() <= 4 ? 2 : 4;
+    cheats_.push_back({addr, val, size});
+    return true;
+}
+
+void GBA::apply_cheats() {
+    for (auto& c : cheats_) {
+        uint32_t r = c.addr >> 24;
+        if (r != 0x02 && r != 0x03 && r != 0x05 && r != 0x06 && r != 0x07) continue; // RAM only, never I/O or cartridge
+        if (c.size == 1) write8(c.addr, (uint8_t)c.val);
+        else if (c.size == 2) write16(c.addr & ~1u, (uint16_t)c.val);
+        else write32(c.addr & ~3u, c.val);
+    }
+}
+
 // ---------------------------------------------------------------- main loop
 
 int GBA::next_ppu_event() const {
@@ -948,6 +984,7 @@ void GBA::run_frame() {
         ppu_run(c);
     }
     apu_flush();
+    if (!cheats_.empty()) apply_cheats();
 }
 
 // ---------------------------------------------------------------- save states

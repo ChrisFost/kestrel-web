@@ -160,7 +160,8 @@ void GBA::cpu_step() {
         if (pc < 0x4000) last_bios_op_ = bios_[(pc + 4) & 0x3FFE] | bios_[((pc + 4) & 0x3FFE) + 1] << 8;
         open_bus_ = op | (op << 16);
         thumb_exec(op);
-        if (flushed_) r_[15] += 4;
+        // after a branch the pipeline refills in the NEW state: BX to ARM code needs PC = target + 8
+        if (flushed_) r_[15] += thumb() ? 4 : 8;
         else r_[15] += 2;
     } else {
         uint32_t pc = r_[15] - 8;

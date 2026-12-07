@@ -8,6 +8,7 @@
 #include <vector>
 #include "../../src/gb/gb.h"
 #include "../../src/gba/gba.h"
+#include "../../src/common/rewind.h"
 #include "../../src/gb/name_typer.h"
 #include "../../src/gb/gen1_assist.h"
 
@@ -40,9 +41,8 @@ bool g_assist_on = false;
 std::string g_json;
 std::vector<uint32_t> g_map_rgba;
 // rewind: one snapshot every 8 frames, about 40 seconds
-std::deque<std::vector<uint8_t>> g_rewind;
+RewindBuffer g_rewind(300);
 int g_rewind_tick = 0;
-const size_t kRewindMax = 300;
 
 }
 
@@ -112,14 +112,14 @@ EMSCRIPTEN_KEEPALIVE void k_run_frame() {
     if (!g_link.up && ++g_rewind_tick >= 8) {
         g_rewind_tick = 0;
         auto st = g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
-        if (!st.empty()) { g_rewind.push_back(std::move(st)); if (g_rewind.size() > kRewindMax) g_rewind.pop_front(); }
+        if (!st.empty()) g_rewind.push(std::move(st));
     }
 }
 
 // Rewind one step (about 8 frames). Returns the steps left, or -1 when there is no history.
 EMSCRIPTEN_KEEPALIVE int k_rewind_step() {
-    if (g_rewind.empty() || g_link.up) return -1;
-    auto st = std::move(g_rewind.back()); g_rewind.pop_back();
+    if (!g_rewind.size() || g_link.up) return -1;
+    auto st = g_rewind.pop();
     if (g_gba) g_gba->load_state(st); else if (g_gb) g_gb->load_state(st);
     if (g_gba) { g_gba->run_frame(); g_gba->samples().clear(); }
     else if (g_gb) { g_gb->set_buttons(0); g_gb->run_frame(); g_gb->apu.samples().clear(); if (g_assist_on) g_assist.update(*g_gb); }
@@ -201,8 +201,8 @@ EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_gba ? g_gba->peek8((uint32_t)a
 EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
 
 // cheats (GB/GBC GameShark / Game Genie)
-EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { return g_gb ? g_gb->add_cheat_code(code) : 0; }
-EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); }
+EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { return g_gba ? g_gba->add_cheat_code(code) : g_gb ? g_gb->add_cheat_code(code) : 0; }
+EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); if (g_gba) g_gba->clear_cheats(); }
 
 // link cable (GB/GBC)
 EMSCRIPTEN_KEEPALIVE void k_link_state(int up, int host) {
