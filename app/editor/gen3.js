@@ -88,7 +88,7 @@
     const moves = [];
     for (let i = 0; i < nMoves; i++) {
       const b = movesAt + i * 12;
-      moves.push({ id: i, name: titleCase(decode(rom, moveNamesAt + i * 13, 13)), effect: rom[b], power: rom[b + 1], type: rom[b + 2], acc: rom[b + 3], pp: rom[b + 4], chance: rom[b + 5], target: rom[b + 6], priority: (rom[b + 7] << 24) >> 24 });
+      moves.push({ id: i, name: titleCase(decode(rom, moveNamesAt + i * 13, 13)), effect: rom[b], power: rom[b + 1], type: rom[b + 2], acc: rom[b + 3], pp: rom[b + 4], chance: rom[b + 5], target: rom[b + 6], priority: (rom[b + 7] << 24) >> 24, flags: rom[b + 8] });
     }
     // type chart triples (atk, def, x10) until FF; FE = foresight marker
     const chart = [];

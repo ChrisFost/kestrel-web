@@ -710,7 +710,6 @@ const Player = {
     document.body.classList.toggle('gba', game.system === 'gba');
     document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' ? 'visible' : 'hidden');
     // menu: the editor shows for Gen 1 and Gen 3 Pokémon (Assist.start decides); the battle simulator works from any game
-    $('#menu-sheet [data-act=battle]').textContent = game.system === 'gba' ? 'Gen 1 battle (vs computer, 2 players, room code)…' : 'Battle (rules, vs computer, 2 players, room code)…';
     $('#library').classList.add('hidden'); $('#player').classList.remove('hidden');
     $('#menu-title').textContent = game.name;
     $('#play-title').textContent = game.name + (this.profile && this.profile !== 'Player 1' ? '  ·  ' + this.profile : '');
@@ -881,6 +880,8 @@ const Assist = {
     $('#panels-tabs [data-tab=area]').classList.toggle('hidden', this.g3);
     $('#panels-tabs [data-tab=guide]').textContent = this.g3 ? 'Guide' : 'Guide map';
     $('#menu-sheet [data-act=editor]').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=battle]').classList.toggle('hidden', !this.ok);
+    $('#menu-sheet [data-act=battle]').textContent = this.g3 ? 'Battle (Gen 3 rules, vs computer, 2 players)…' : 'Battle (rules, vs computer, 2 players, room code)…';
     $('#menu-sheet [data-act=panels]').classList.toggle('hidden', !this.ok);
     this.data = null; this.mapSerial = -1; this.clearOverlay();
     Player.layout();

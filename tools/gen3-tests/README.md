@@ -10,3 +10,4 @@ every table by signature the same way it does in a real cartridge.
     node save_live_test.js    # save slots/sections/checksums, party/boxes/bag/money edits, live RAM party + battle finder
 
 The fixture is a test file only: never commit or share it.
+    node battle_test.js       # 300 computer-vs-computer Gen 3 battles (no crashes, no stuck turns)

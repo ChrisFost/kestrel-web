@@ -63,7 +63,7 @@ mv=[b'\x00'*12]*355
 for m in re.finditer(r'\[(MOVE_\w+)\]\s*=\s*\{(.*?)\n    \}',src,re.S):
     f=dict(re.findall(r'\.(\w+)\s*=\s*([^,\n]+),',m.group(2)))
     g=lambda k: ev(f[k]) if k in f and 'FLAG' not in f[k] else 0
-    mv[ev(m.group(1))]=struct.pack('<9B3x',g('effect'),g('power'),g('type'),g('accuracy'),g('pp'),g('secondaryEffectChance'),g('target'),g('priority')&255,0)
+    mv[ev(m.group(1))]=struct.pack('<9B3x',g('effect'),g('power'),g('type'),g('accuracy'),g('pp'),g('secondaryEffectChance'),g('target'),g('priority')&255,(1 if 'FLAG_MAKES_CONTACT' in f.get('flags','') else 0))
 put(0x31C898,b''.join(mv))
 # species info
 defs['STANDARD_FRIENDSHIP']='70'
