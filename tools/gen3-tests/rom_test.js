@@ -1,0 +1,20 @@
+const G = require('../../app/editor/gen3.js');
+const fs = require('fs');
+const rom = new Uint8Array(fs.readFileSync('/tmp/g3/fake-emerald.gba'));
+let t = Date.now(); const D = G.readRom(rom); console.log('readRom ms', Date.now() - t, D.ok, D.why, D.game, D.species.length, D.moves.length, D.chart.length, D.abilities.length, D.items.length, D.learn.length);
+const ok = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 1; } };
+ok(D.species[1].name === 'Bulbasaur', 'bulb'); ok(D.species[277].name === 'Treecko', D.species[277].name); console.log(D.species[6], D.species[411] && D.species[411].name);
+ok(D.moves[33].name === 'Tackle' && D.moves[33].power === 35, 'tackle'); console.log(D.moves[53], D.moves[354]);
+ok(G.effectiveness(D, 10, [12, 3]) === 2, 'fire vs grass/poison'); ok(G.effectiveness(D, 0, [7]) === 0, 'normal vs ghost'); ok(G.effectiveness(D, 4, [10, 2]) === 0, 'ground vs flying');
+ok(D.abilities[1] === 'Stench' && D.abilities[65] === 'Overgrow', 'abil ' + D.abilities[65]); ok(D.items[1] === 'Master Ball', 'items'); console.log(D.items[13], D.items.length);
+console.log('bulb learn', D.learn[1].slice(0, 4), D.learn[0].length);
+// mon round trip
+const buf = new Uint8Array(100);
+const m = { pid: 0x12345678, otid: 0xBEEF1234, nickname: 'TREECKO', otName: 'CHRIS', species: 277, item: 13, exp: 0, ppBonuses: 0, friendship: 70, moves: [1, 43, 0, 0], pp: [35, 30, 0, 0], evs: [1, 2, 3, 4, 5, 252], ivs: [31, 30, 29, 28, 27, 26], abilityNum: 0, isEgg: false, flags: 2, origins: 5 | (3 << 7) | (4 << 11), metLocation: 16 };
+G.setLevel(D, m, 25);
+G.encodeMon(buf, 0, m, true);
+const d = G.derive(D, G.decodeMon(buf, 0, true));
+ok(!d.bad && d.species === 277 && d.level === 25 && d.nickname === 'TREECKO' && d.ivs.join() === m.ivs.join() && d.evs.join() === m.evs.join() && d.moves.join() === '1,43,0,0' && d.ball === 4, 'roundtrip');
+console.log('treecko L25', d.stats, d.calc, G.NATURES[d.nature], d.ability, D.abilities[d.ability], d.gender, d.exp, G.levelFor(D.species[277].growth, d.exp));
+buf[40] ^= 1; ok(G.decodeMon(buf, 0, true).bad, 'bad csum');
+ok(D.species[277].dex === 252 && D.species[150].dex === 150 && D.species[411].dex === 358, 'natdex ' + D.species[411].dex);

@@ -242,6 +242,12 @@ EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
     return g_gba ? g_gba->load_state(d) : (g_gb ? g_gb->load_state(d) : 0);
 }
 
+// bulk read for the Gen 3 panels (EWRAM/IWRAM); result in g_out, length k_out_len()
+EMSCRIPTEN_KEEPALIVE uint8_t* k_mem(int a, int n) {
+  g_out.resize(n > 0 ? n : 0);
+  for (int i = 0; i < n; i++) g_out[i] = g_gba ? g_gba->peek8((uint32_t)(a + i)) : (g_gb ? g_gb->peek((uint16_t)(a + i)) : 0);
+  return g_out.data();
+}
 EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_gba ? g_gba->peek8((uint32_t)a) : (g_gb ? g_gb->peek((uint16_t)a) : 0); }
 
 EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
