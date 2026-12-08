@@ -10,6 +10,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -80,6 +81,17 @@ public:
         return 0;
     }
 
+    // test/diagnostic: one line about the live state ("" when not on the map)
+    template <class M> std::string debug(M& m) {
+        Snap s; if (!ok_ || !snap(m, s)) return "";
+        int x, y; player_screen(m, s, x, y);
+        uint32_t sp = A.sprites + (s.sprite & 63) * 0x44;
+        char b[240]; snprintf(b, sizeof b, "pos %d,%d elev %d face %d map %dx%d surf %d screen %d,%d free %d sprite %d oam %04x %04x", s.px - kOff, s.py - kOff, s.elev, s.facing, s.mw, s.mh, (int)s.surfing, x, y, (int)free_to_walk(m), s.sprite, r16(m, sp), r16(m, sp + 2));
+        return b;
+    }
+    template <class M> bool ready(M& m) { Snap s; return ok_ && free_to_walk(m) && snap(m, s); }
+    template <class M> bool pos(M& m, int& x, int& y) { Snap s; if (!ok_ || !snap(m, s)) return false; x = s.px - kOff; y = s.py - kOff; return true; }
+
 private:
     struct Addr {
         char code[5];
@@ -149,9 +161,10 @@ private:
     }
 
     // top-left pixel of the player's cell on screen: from the player's sprite in OAM when it looks sane
-    // (exact even mid-step), else the camera's fixed spot (column 7, row 7 minus the 8 px BG offset).
+    // (exact even mid-step), else the camera's fixed spot: column 7, row 4.5 (feet at y 88; checked on a
+    // real Emerald: player cell x 112..127, y 72..87).
     template <class M> void player_screen(M& m, const Snap& s, int& x, int& y) const {
-        x = 7 * 16; y = 7 * 16 - 8;
+        x = 7 * 16; y = 72;
         if (s.sprite >= 64) return;
         uint32_t sp = A.sprites + s.sprite * 0x44;
         uint16_t a0 = r16(m, sp), a1 = r16(m, sp + 2);
