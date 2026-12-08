@@ -12,6 +12,8 @@ const G3 = {
     const D = Gen3.readRom(new Uint8Array(rom));
     if (!D.ok) { console.log('Gen 3 panels off:', D.why); return false; }
     this.D = D; this.live = new Gen3.Live(D, D.game); this.t0 = performance.now();
+    this.rom = new Uint8Array(rom); this.where = null; this.md = null; this.tgt = 0; this.tgtKey = ''; this.lastWhere = 0;
+    try { Gen3.readMaps(this.rom, D); } catch (e) { console.log('Gen 3 maps:', e); }
     return true;
   },
   mem(a, n) { const p = Core.m._k_mem(a, n); return Core.m.HEAPU8.subarray(p, p + n); },
@@ -102,7 +104,95 @@ const G3 = {
       P.card.lines = [{ s: [[`${lead.nickname} Lv${lead.level}  ${lead.hp}/${lead.stats[0]} HP`, C.text], [`   party ${st.party.filter((m) => m.hp > 0).length}/${st.party.length} able`, C.dim]] }];
     }
     this.guide(P.guide, st.party); this.dex(P.dex, st.party);
+    this.mapPanels(d, st);
     return d;
+  },
+  // current map: wild encounters (Area tab) and the guide map with a walking path to a chosen target
+  locate(partyLen) {
+    const now = performance.now(), mem = (a, n) => this.mem(a, n);
+    if (!this.D.maps) return null;
+    if (!this.where && now - this.lastWhere > 2000) { this.lastWhere = now; this.where = Gen3.findSB1(mem, this.D, partyLen); }
+    if (!this.where) return null;
+    const pos = Gen3.position(mem, this.D, this.where);
+    if (!pos || !this.D.maps.groups[pos.group] || pos.num >= this.D.maps.groups[pos.group].length) { this.where = null; return null; }
+    if (!this.md || this.md.g !== pos.group || this.md.n !== pos.num) { this.md = Gen3.mapData(this.rom, this.D, pos.group, pos.num); this.tgt = 0; this.mapImg = null; }
+    return pos;
+  },
+  targets(pos) {
+    const md = this.md, out = [];
+    md.warps.forEach((w, i) => out.push({ x: w.x, y: w.y, label: 'Door/stairs ' + (i + 1) + this.destName(w.group, w.num) }));
+    for (const c of md.connections) {
+      const dest = this.destName(c.group, c.num);
+      const edge = (x, y) => out.push({ x, y, label: c.dir[0].toUpperCase() + c.dir.slice(1) + ' exit' + dest, edge: true });
+      // nearest walkable tile on that edge
+      const cand = [];
+      if (c.dir === 'north' || c.dir === 'south') { const y = c.dir === 'north' ? 0 : md.h - 1; for (let x = 0; x < md.w; x++) if (!(md.blocks[y * md.w + x] & 0xC00)) cand.push([x, y]); }
+      if (c.dir === 'west' || c.dir === 'east') { const x = c.dir === 'west' ? 0 : md.w - 1; for (let y = 0; y < md.h; y++) if (!(md.blocks[y * md.w + x] & 0xC00)) cand.push([x, y]); }
+      if (cand.length) { cand.sort((a, b) => Math.abs(a[0] - pos.x) + Math.abs(a[1] - pos.y) - Math.abs(b[0] - pos.x) - Math.abs(b[1] - pos.y)); edge(cand[0][0], cand[0][1]); }
+    }
+    return out;
+  },
+  destName(g, n) { const m = this.D.maps.groups[g] && this.D.maps.groups[g][n] !== undefined ? Gen3.mapData(this.rom, this.D, g, n) : null; return m && m.name && m.name !== this.md.name ? ' → ' + m.name : ''; },
+  cycleTarget(dir) { if (!this.md) return; const n = this.tlist ? this.tlist.length : 0; if (!n) return; this.tgt = dir === 0 ? 0 : (this.tgt + dir + n) % n; },
+  mapPanels(d, st) {
+    const C = this.C, A = d.panels.area, G = d.panels.guide;
+    const pos = this.locate(st.party.length);
+    if (!pos || !this.md) { A.lines.push({ s: [['Walk a step in the game and the area shows here.', C.dim]] }); return; }
+    const md = this.md; d.map = { w: md.w, h: md.h, px: pos.x, py: pos.y };
+    A.title = 'Area: ' + (md.name || `map ${md.g}.${md.n}`);
+    const have = this.have || new Set(st.party.map((m) => m.species));
+    if (!md.wild) A.lines.push({ s: [['No wild Pokémon here.', C.dim]] });
+    else for (const [kind, label] of [['land', 'Grass / cave'], ['water', 'Surfing'], ['rock', 'Rock Smash'], ['fish', 'Fishing']]) {
+      const e = md.wild[kind]; if (!e) continue;
+      A.lines.push({ s: [[label, C.head], [kind === 'fish' ? '' : `  (encounter rate ${e.rate})`, C.dim]] });
+      const groups = kind === 'fish' ? [['Old Rod', 0, 2], ['Good Rod', 2, 5], ['Super Rod', 5, 10]] : [['', 0, e.mons.length]];
+      for (const [rod, a, b] of groups) {
+        const agg = new Map();
+        for (const m of e.mons.slice(a, b)) { const x = agg.get(m.species) || { pct: 0, min: 99, max: 0 }; x.pct += m.pct; x.min = Math.min(x.min, m.min); x.max = Math.max(x.max, m.max); agg.set(m.species, x); }
+        if (rod) A.lines.push({ s: [[' ' + rod, C.acc]] });
+        [...agg.entries()].sort((p, q) => q[1].pct - p[1].pct).forEach(([sp, x]) => {
+          const S = this.sp(sp);
+          A.lines.push({ s: [[have.has(sp) ? ' ✓ ' : '   ', C.good], [S.name.padEnd(11), this.TC[S.types[0]] || C.text], [` ${String(x.pct).padStart(3)}%  Lv${x.min === x.max ? x.min : x.min + '-' + x.max}  `, C.text], [this.types(S.types), C.dim]] });
+        });
+      }
+    }
+    A.lines.push({ s: [['✓ = in your party or PC boxes', C.dim]] });
+    // guide map + path
+    const tl = this.targets(pos); this.tlist = tl;
+    if (tl.length) {
+      if (this.tgt >= tl.length) this.tgt = 0;
+      const t = tl[this.tgt], p = Gen3.path(md, pos.x, pos.y, t.x, t.y);
+      this.curPath = p || []; this.curTarget = t;
+      G.lines.unshift({ s: [['Map: ', C.dim], [md.name || '?', C.head], ['  Target: ', C.dim], [t.label, C.warn], [p ? `  (${p.length} steps)` : '  (no walking path: needs Surf, Cut, Strength or a ledge)', p ? C.dim : C.bad]] });
+      d.overlay_ok = !d.battle && Assist.guide;
+      d.overlay = this.curPath.map(([x, y]) => [112 + (x - pos.x) * 16 + 8, 72 + (y - pos.y) * 16 + 8]);
+      d.target = [112 + (t.x - pos.x) * 16 + 8, 72 + (t.y - pos.y) * 16 + 8];
+    }
+  },
+  drawMap(cv) {
+    const md = this.md; if (!cv || !md || !Assist.data || !Assist.data.map.w) return;
+    const { px, py } = Assist.data.map;
+    if (!this.mapImg) {
+      const c = document.createElement('canvas'); c.width = md.w; c.height = md.h; const x = c.getContext('2d'), img = x.createImageData(md.w, md.h);
+      for (let i = 0; i < md.w * md.h; i++) {
+        const b = md.blocks[i], be = md.behavior(b & 0x3FF);
+        let col = (b & 0xC00) ? [40, 44, 56] : [196, 188, 160];
+        if (be === 2 || be === 3) col = [72, 168, 88]; else if (be >= 0x10 && be <= 0x17 && be !== 0x16) col = [72, 120, 216]; else if (be >= 0x38 && be <= 0x3F) col = [160, 120, 72];
+        img.data.set([...col, 255], i * 4);
+      }
+      x.putImageData(img, 0, 0); this.mapImg = c;
+    }
+    const W = cv.clientWidth || 320, cell = Math.max(6, Math.min(16, Math.floor(W * 2 / Math.max(md.w, 1))));
+    const H = Math.min(Math.round(W * 0.9), md.h * cell / 2 + 4);
+    cv.width = W * 2; cv.height = H * 2; const x = cv.getContext('2d'); x.imageSmoothingEnabled = false;
+    const sw = md.w * cell, sh = md.h * cell;
+    let ox = cv.width / 2 - (px * cell + cell / 2), oy = cv.height / 2 - (py * cell + cell / 2);
+    ox = sw <= cv.width ? (cv.width - sw) / 2 : Math.min(0, Math.max(cv.width - sw, ox)); oy = sh <= cv.height ? (cv.height - sh) / 2 : Math.min(0, Math.max(cv.height - sh, oy));
+    x.fillStyle = '#0d0f15'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(this.mapImg, ox, oy, sw, sh);
+    x.fillStyle = '#ffd84a'; for (const [a, b] of this.curPath || []) x.fillRect(ox + a * cell + cell / 4, oy + b * cell + cell / 4, cell / 2, cell / 2);
+    for (const p of md.people) { x.fillStyle = p.trainer ? '#ff8a5c' : '#e6e8ef'; x.beginPath(); x.arc(ox + p.x * cell + cell / 2, oy + p.y * cell + cell / 2, cell / 3, 0, 7); x.fill(); }
+    (this.tlist || []).forEach((t, i) => { x.fillStyle = i === this.tgt ? 'rgba(255,90,200,0.9)' : 'rgba(255,90,200,0.45)'; x.fillRect(ox + t.x * cell, oy + t.y * cell, cell, cell); });
+    x.fillStyle = '#ff3050'; x.fillRect(ox + px * cell + 1, oy + py * cell + 1, cell - 2, cell - 2);
   },
   guide(G, party) {
     const C = this.C, S = this.savedSave(), gyms = Gen3.GYMS[this.D.game] || [];
@@ -127,6 +217,7 @@ const G3 = {
     const have = new Set((party || []).map((m) => m.species));
     if (S) for (let b = 0; b < 14; b++) for (let i = 0; i < 30; i++) { const m = Gen3.boxMon(S, b, i); if (m && !m.bad && !m.isEgg) have.add(m.species); }
     const byDex = new Map(); this.D.species.forEach((sp) => { if (sp.dex > 0 && sp.dex <= 386 && !byDex.has(sp.dex)) byDex.set(sp.dex, sp); });
+    this.have = have;
     const owned = [...byDex.values()].filter((sp) => have.has(sp.id)).length;
     X.lines.push({ s: [[`Party + PC boxes: ${owned}/386`, C.head], [S ? '' : '  (boxes appear after an in-game save)', C.dim]], bar: owned / 386, barc: C.acc });
     const missing = [...byDex.entries()].sort((a, b) => a[0] - b[0]).filter(([, sp]) => !have.has(sp.id)).slice(0, 60).map(([n, sp]) => `#${n} ${sp.name}`);

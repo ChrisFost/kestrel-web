@@ -267,12 +267,20 @@ const Bt = {
     if (!this.b) {
       M.innerHTML = `<div class="bt"><h3>Battle</h3><p class="dim">Gen 3 rules from your game: physical/special by type, natures, IVs/EVs, abilities and common held items. Move data comes from your ROM.</p>
         <div class="row"><label class="f">Your team <select id="b-team"><option value="party"${S ? '' : ' disabled'}>My party (from the save)</option><option value="random">Random team</option></select></label>
-        <label class="f">Opponent <select id="b-mode"><option value="ai">Computer</option><option value="local">2 players on this phone</option></select></label></div>
+        <label class="f">Opponent <select id="b-mode"><option value="ai">Computer</option><option value="local">2 players on this phone</option><option value="online">Online with a room code</option></select></label></div>
         <div class="row"><label class="f">Level <select id="b-lv"><option value="match">Keep levels (computer matches my average)</option><option value="50">Everyone Lv50</option><option value="100">Everyone Lv100</option></select></label>
         <label class="f">Team size <select id="b-size"><option>6</option><option>3</option><option>1</option></select></label>
         <label class="row" style="margin-top:16px"><input type="checkbox" id="b-leg"> Legendaries in random teams</label></div>
-        <div class="row"><button class="primary" id="b-go">Start battle</button></div></div>`;
-      $('#b-team').value = S ? this.opts.team : 'random'; $('#b-mode').value = this.mode; $('#b-lv').value = this.opts.level; $('#b-size').value = this.opts.size; $('#b-leg').checked = this.opts.legends;
+        <div class="row" id="b-start"><button class="primary" id="b-go">Start battle</button></div>
+        <div class="row hidden" id="b-net"><button class="primary" id="b-host">Make a room</button> <span class="dim">or</span> <input id="b-code" placeholder="Room code" maxlength="8" style="width:110px;text-transform:uppercase"> <button id="b-join">Join</button></div>
+        <p class="dim hidden" id="b-nethelp">Both players open Battle with a Gen 3 game. One makes a room and reads the code to the other, who joins. The room maker's level rule is used. Random teams are made on each phone.</p>
+        <p id="b-netst" class="warn">${esc(this.netMsg || '')}</p></div>`;
+      const sync = () => { const on = $('#b-mode').value === 'online'; $('#b-start').classList.toggle('hidden', on); $('#b-net').classList.toggle('hidden', !on); $('#b-nethelp').classList.toggle('hidden', !on); };
+      $('#b-mode').onchange = sync;
+      $('#b-team').value = S ? this.opts.team : 'random'; $('#b-mode').value = this.mode; sync();
+      const readOpts = () => { this.opts = { team: $('#b-team').value, level: $('#b-lv').value, size: +$('#b-size').value, legends: $('#b-leg').checked }; this.mode = $('#b-mode').value; };
+      $('#b-host').onclick = () => { readOpts(); const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 5; i++) c += cs[Math.floor(Math.random() * cs.length)]; Net.connect(c, true); };
+      $('#b-join').onclick = () => { readOpts(); const c = ($('#b-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 3) { $('#b-netst').textContent = 'Type the room code first.'; return; } Net.connect(c, false); }; $('#b-lv').value = this.opts.level; $('#b-size').value = this.opts.size; $('#b-leg').checked = this.opts.legends;
       $('#b-go').onclick = () => {
         this.opts = { team: $('#b-team').value, level: $('#b-lv').value, size: +$('#b-size').value, legends: $('#b-leg').checked }; this.mode = $('#b-mode').value;
         let t0 = this.setLv(this.myTeam()).slice(0, this.opts.size);
@@ -284,8 +292,9 @@ const Bt = {
       return;
     }
     const b = this.b;
+    if (this.mode === 'online' && !b.side) { M.innerHTML = Net.lobby(); $('#b-cancel').onclick = () => { Net.close(); this.b = null; this.render(); }; return; }
     if (this.mode === 'local' && this.handoff) { M.innerHTML = `<div class="pass"><p>Hand the phone to <b>${esc(b.side[this.who].name)}</b>.</p><button class="primary" id="b-ready">I'm ${esc(b.side[this.who].name)}, show my moves</button></div>`; $('#b-ready').onclick = () => { this.handoff = false; this.render(); }; return; }
-    const me = this.mode === 'local' ? this.who : 0, fo = 1 - me;
+    const me = this.mode === 'local' ? this.who : this.mode === 'online' ? Net.me : 0, fo = 1 - me;
     const card = (i, mine) => {
       const m = b.mon(i), f = Math.max(0, m.hp / m.maxHP), col = f > 0.5 ? '#4cd17a' : f > 0.2 ? '#ffcc4d' : '#ff6b6b';
       const st = m.st.map((v, k) => (k && v ? `${STAGES[k]}${v > 0 ? '+' : ''}${v}` : '')).filter(Boolean).join(' ');
@@ -295,7 +304,8 @@ const Bt = {
         <span class="dim">${mine ? `${m.hp}/${m.maxHP} HP` : `${Math.round(f * 100)}% HP`} · ${esc(D.abilities[m.ability] || '')}${m.item ? ' · @' + esc(m.item) : ''}${st ? ' · ' + st : ''}${m.conf ? ' · confused' : ''}${m.sub ? ' · substitute' : ''}</span></div>`;
     };
     let h = `<div class="bt">${card(fo, false)}${card(me, true)}`;
-    if (b.over >= 0) h += `<div class="card"><b class="${b.over === me || this.mode === 'local' ? 'ok' : 'bad'}">${esc(b.over === 0 && this.mode === 'ai' ? 'You win!' : b.over === 1 && this.mode === 'ai' ? 'The computer wins.' : b.side[b.over].name + ' wins!')}</b> <button id="b-new">New battle</button></div>`;
+    if (b.over >= 0) h += `<div class="card"><b class="${b.over === me || this.mode === 'local' ? 'ok' : 'bad'}">${esc(b.over === 0 && this.mode === 'ai' ? 'You win!' : b.over === 1 && this.mode === 'ai' ? 'The computer wins.' : this.mode === 'online' ? (b.over === me ? 'You win!' : b.side[b.over].name + ' wins.') : b.side[b.over].name + ' wins!')}</b> <button id="b-new">New battle</button></div>`;
+    else if (this.mode === 'online' && Net.waiting(me)) h += `<div class="card dim">${esc(Net.msg || 'Waiting for ' + b.side[fo].name + '…')}</div>`;
     else {
       const o = b.options(me), m = b.mon(me), f = b.mon(fo);
       if (o.forced) h += `<div class="row"><button class="primary" id="b-cont">Continue</button></div>`;
@@ -329,11 +339,13 @@ const Bt = {
     M.querySelectorAll('[data-m]').forEach((x) => x.onclick = () => this.choose(me, { move: +x.dataset.m }));
     M.querySelectorAll('[data-s]').forEach((x) => x.onclick = () => this.choose(me, { switch: +x.dataset.s }));
     const c = $('#b-cont'); if (c) c.onclick = () => this.choose(me, {});
-    const nb = $('#b-new'); if (nb) nb.onclick = () => { this.b = null; this.render(); };
-    $('#b-quit').onclick = () => { if (b.over >= 0 || confirm('End this battle?')) { this.b = null; this.render(); } };
+    const nb = $('#b-new'); if (nb) nb.onclick = () => { Net.close(); this.b = null; this.render(); };
+    $('#b-quit').onclick = () => { if (b.over >= 0 || confirm('End this battle?')) { Net.close(); this.b = null; this.render(); } };
   },
   choose(i, c) {
-    const b = this.b; this.pend[i] = c;
+    const b = this.b;
+    if (this.mode === 'online') { Net.choose(c); return; }
+    this.pend[i] = c;
     const need = (k) => { const o = b.options(k); return b.mon(0).hp <= 0 || b.mon(1).hp <= 0 ? b.mon(k).hp <= 0 && o.switches.length > 0 : true; };
     if (this.mode === 'ai') { if (need(1)) this.pend[1] = b.ai(1); }
     else if (need(1 - i) && !this.pend[1 - i]) { this.who = 1 - i; this.handoff = true; this.render(); return; }
@@ -342,6 +354,71 @@ const Bt = {
     if (this.mode === 'local' && b.over < 0) { const nxt = [0, 1].find((k) => b.mon(k).hp <= 0) ?? 0; if (b.mon(0).hp > 0 && b.mon(1).hp > 0) { this.who = 0; this.handoff = true; } else { this.who = nxt; this.handoff = true; } }
     if (this.mode === 'ai' && b.over < 0 && b.mon(1).hp <= 0 && b.mon(0).hp > 0) { b.play(null, b.ai(1)); }
     this.render();
+  },
+};
+// online Gen 3 battle over the link relay: same seed and teams on both phones, only choices travel (lockstep)
+const Net = {
+  ws: null, me: 0, code: '', host: false, status: '', msg: '', step: 0, inbox: {}, mine: null, team: null, hello: null,
+  async relay() { try { const u = B && B.relay && await B.relay(); if (u) return u; } catch (e) {} return 'wss://kestrel-relay.chrisfost-kestrel.workers.dev'; },
+  lobby() { return `<div class="bt"><h3>Online battle</h3>${this.host ? `<p>Room code: <b style="font-size:28px;letter-spacing:3px">${esc(this.code)}</b></p><p class="dim">Tell the other player this code. They choose Battle › Online with a room code › Join.</p>` : `<p>Joining room <b>${esc(this.code)}</b>…</p>`}<p>${esc(this.status)}</p><button id="b-cancel">Cancel</button></div>`; },
+  send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(new TextEncoder().encode(JSON.stringify(o))); },
+  close() { if (this.ws) { try { this.send({ t: 'leave' }); this.ws.close(); } catch (e) {} } this.ws = null; },
+  async connect(code, host) {
+    this.close(); Object.assign(this, { code, host, me: host ? 0 : 1, status: 'Connecting to the relay…', msg: '', step: 0, inbox: {}, mine: null });
+    const lv = Bt.level(); this.team = Bt.setLv(Bt.myTeam()).slice(0, Bt.opts.size).map((m) => ({ pid: m.pid, otid: m.otid, nickname: m.nickname, species: m.species, level: m.level, moves: m.moves, ivs: m.ivs, evs: m.evs, abilityNum: m.abilityNum, friendship: m.friendship, item: m.item, hp: undefined }));
+    if (!this.team.length) { alert('Your party is empty.'); return; }
+    Bt.mode = 'online'; Bt.b = { over: -1 }; Bt.render();
+    const url = (await this.relay()).replace(/\/$/, '') + `/room/${code}?role=${host ? 'host' : 'join'}`;
+    let ws; try { ws = new WebSocket(url); } catch (e) { this.status = 'Could not reach the relay.'; return Bt.render(); }
+    ws.binaryType = 'arraybuffer'; this.ws = ws;
+    ws.onopen = () => { this.status = host ? 'Waiting for the other player to join…' : 'Connected. Waiting for the room…'; Bt.render(); };
+    ws.onerror = () => { this.status = 'Connection problem with the relay.'; this.msg = this.status; Bt.render(); };
+    ws.onclose = () => { if (this.ws === ws && Bt.b && Bt.b.over < 0) { this.msg = this.status = 'Disconnected from the other player.'; Bt.render(); } };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        let o; try { o = JSON.parse(ev.data); } catch (e) { return; }
+        if (o.type === 'error') { this.status = o.message; Bt.render(); }
+        if (o.type === 'peer' && o.state === 'joined') { this.status = 'Connected! Swapping teams…'; this.send({ t: 'hello3', v: 1, game: D.code, name: (S && Gen3.trainer(S).name) || (host ? 'Host' : 'Guest'), team: this.team, level: Bt.opts.level, size: Bt.opts.size }); Bt.render(); }
+        if (o.type === 'peer' && o.state === 'left') { this.msg = 'The other player left.'; Bt.render(); }
+        return;
+      }
+      let o; try { o = JSON.parse(new TextDecoder().decode(ev.data)); } catch (e) { return; }
+      this.onMsg(o);
+    };
+  },
+  onMsg(o) {
+    if (o.t === 'hello3' && this.host) {
+      let theirs = (o.team || []).slice(0, Bt.opts.size).filter((m) => D.species[m.species]);
+      if (Bt.opts.level !== 'match') theirs = theirs.map((m) => { const c = { ...m }; Gen3.setLevel(D, c, +Bt.opts.level); return c; });
+      const myName = (S && Gen3.trainer(S).name) || 'Host';
+      const start = { t: 'start3', seed: (Math.random() * 2 ** 31) >>> 0, names: [myName, o.name || 'Guest'], teams: [this.team, theirs], game: D.code, other: o.game };
+      this.send(start); this.begin(start);
+    } else if (o.t === 'start3' && !this.host) this.begin(o);
+    else if (o.t === 'choice3') { this.inbox[o.step] = o.c; this.pump(); }
+    else if (o.t === 'leave') { this.msg = 'The other player left the battle.'; Bt.render(); }
+  },
+  begin(st) {
+    const prep = (t) => t.map((m) => { const c = { ...m, evs: m.evs || [0, 0, 0, 0, 0, 0], ivs: m.ivs || [0, 0, 0, 0, 0, 0] }; Gen3.derive(D, c); c.hp = undefined; return c; });
+    Bt.b = new Gen3Battle.Battle(D, [prep(st.teams[0]), prep(st.teams[1])], { seed: st.seed, names: st.names });
+    if (st.other && st.game && st.other.slice(0, 3) !== st.game.slice(0, 3)) Bt.b.say('Note: the two players run different Gen 3 games; move data comes from the room maker\'s copy on each side only if they match.', 'lt');
+    this.step = 0; this.inbox = {}; this.mine = null; this.msg = ''; Bt.render();
+  },
+  // which sides must choose for the current step (same answer on both phones)
+  needs(k) { const b = Bt.b; if (!b || !b.side || b.over >= 0) return false; const o = b.options(k); if (b.mon(0).hp <= 0 || b.mon(1).hp <= 0) return b.mon(k).hp <= 0 && o.switches.length > 0; return true; },
+  waiting(me) { return this.mine !== null || !this.needs(me); },
+  choose(c) { if (this.mine !== null) return; this.mine = c; this.send({ t: 'choice3', step: this.step, c }); this.pump(); Bt.render(); },
+  pump() {
+    const b = Bt.b; if (!b || !b.side) return;
+    for (;;) {
+      const me = this.me, need = [this.needs(0), this.needs(1)];
+      if (!need[0] && !need[1]) return;
+      const mineReady = !need[me] || this.mine !== null, theirs = this.inbox[this.step], theirsReady = !need[1 - me] || theirs !== undefined;
+      if (!mineReady || !theirsReady) return;
+      const ch = [null, null]; ch[me] = need[me] ? this.mine : null; ch[1 - me] = need[1 - me] ? theirs : null;
+      delete this.inbox[this.step]; this.mine = null; this.step++;
+      b.play(ch[0], ch[1]); Bt.render();
+      if (!need[me] && this.mine === null && this.needs(me)) return;
+    }
   },
 };
 init();

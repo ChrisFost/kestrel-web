@@ -102,7 +102,7 @@
     const items = [];
     const mb = encName('MASTER BALL'); p = find(rom, mb);
     while (p >= 0 && !(find(rom.subarray(p + 44, p + 44 + 11), encName('ULTRA BALL')) === 0)) p = find(rom, mb, p + 1);
-    if (p >= 0) for (let i = 0, a = p - 44; i < 400 && (i === 0 || nameOk(a + i * 44, 14)); i++) items.push(i ? titleCase(decode(rom, a + i * 44, 14)) : '(none)');
+    if (p >= 0) for (let i = 0, a = p - 44; i < 400 && (i === 0 || u16(rom, a + i * 44 + 14) === i); i++) items.push(i ? titleCase(decode(rom, a + i * 44, 14)) : '(none)');
     // learnsets: pointer table whose entries 0 and 1 both point at Bulbasaur's list (Tackle 1, Growl 4, Leech Seed 7)
     const learn = [];
     const ls = find(rom, [0x21, 0x02, 0x2D, 0x08, 0x49, 0x0E]);
@@ -376,6 +376,133 @@
     }
   }
 
+
+  // ---------------------------------------------------------------- maps, wild encounters, map names (from the ROM)
+  const isPtr = (rom, v) => v >= 0x08000000 && v < 0x08000000 + rom.length;
+  function layoutOk(rom, a) {
+    if (!isPtr(rom, a)) return false; const o = a - 0x08000000;
+    const w = u32(rom, o), h = u32(rom, o + 4);
+    return w > 0 && w <= 400 && h > 0 && h <= 400 && isPtr(rom, u32(rom, o + 12)) && isPtr(rom, u32(rom, o + 16));
+  }
+  function headerOk(rom, a) {
+    if (!isPtr(rom, a)) return false; const o = a - 0x08000000;
+    const ev = u32(rom, o + 4), cn = u32(rom, o + 12);
+    return layoutOk(rom, u32(rom, o)) && (ev === 0 || isPtr(rom, ev)) && (cn === 0 || isPtr(rom, cn));
+  }
+  function readMaps(rom, D) {
+    if (D.maps !== undefined) return D.maps;
+    D.maps = null;
+    // gMapGroups: pointer table -> per-group pointer arrays -> MapHeaders
+    let gm = -1;
+    for (let o = 0; o + 80 < rom.length && gm < 0; o += 4) {
+      const g0 = u32(rom, o); if (!isPtr(rom, g0)) continue;
+      let k = 0; for (; k < 20; k++) { const g = u32(rom, o + k * 4); if (!isPtr(rom, g) || !headerOk(rom, u32(rom, g - 0x08000000))) break; }
+      if (k === 20) gm = o;
+    }
+    if (gm < 0) return null;
+    const groupPtrs = []; for (let k = 0; k < 64; k++) { const g = u32(rom, gm + k * 4); if (!isPtr(rom, g) || !headerOk(rom, u32(rom, g - 0x08000000))) break; groupPtrs.push(g - 0x08000000); }
+    const sorted = [...groupPtrs].sort((a, b) => a - b);
+    const groups = groupPtrs.map((g) => {
+      const next = sorted.find((x) => x > g) || g + 4 * 300; const maps = [];
+      for (let a = g; a < next && maps.length < 300; a += 4) { const h = u32(rom, a); if (!headerOk(rom, h)) break; maps.push(h - 0x08000000); }
+      return maps;
+    });
+    // gWildMonHeaders: {group, num, pad2, land, water, rockSmash, fishing} until group 0xFF
+    const infoOk = (p) => { if (p === 0) return true; if (!isPtr(rom, p)) return false; const o = p - 0x08000000; const r = rom[o], m = u32(rom, o + 4); if (r > 100 || !isPtr(rom, m)) return false; const mo = m - 0x08000000; const sp = u16(rom, mo + 2); return rom[mo] >= 1 && rom[mo] <= rom[mo + 1] && rom[mo + 1] <= 100 && sp > 0 && sp < D.species.length; };
+    const entryOk = (o) => rom[o] < groups.length && rom[o + 1] < (groups[rom[o]] || []).length && [4, 8, 12, 16].every((k) => infoOk(u32(rom, o + k))) && [4, 8, 12, 16].some((k) => u32(rom, o + k));
+    let wh = -1;
+    for (let o = 0; o + 400 < rom.length && wh < 0; o += 4) {
+      if (!entryOk(o)) continue; let k = 1; while (k < 20 && entryOk(o + k * 20)) k++;
+      if (k === 20) wh = o;
+    }
+    const wild = new Map();
+    if (wh >= 0) for (let o = wh; rom[o] !== 0xFF && o < wh + 20 * 1000 && entryOk(o); o += 20) {
+      const SLOTS = [[20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1], [60, 30, 5, 4, 1], [60, 30, 5, 4, 1], [70, 30, 60, 20, 20, 40, 40, 15, 4, 1]];
+      const e = {};
+      ['land', 'water', 'rock', 'fish'].forEach((kind, k) => {
+        const p = u32(rom, o + 4 + k * 4); if (!p) return; const io = p - 0x08000000, mo = u32(rom, io + 4) - 0x08000000;
+        e[kind] = { rate: rom[io], mons: SLOTS[k].map((pct, i) => ({ min: rom[mo + i * 4], max: rom[mo + i * 4 + 1], species: u16(rom, mo + i * 4 + 2), pct, rod: k === 3 ? (i < 2 ? 'Old Rod' : i < 5 ? 'Good Rod' : 'Super Rod') : '' })) };
+      });
+      wild.set(rom[o] * 256 + rom[o + 1], e);
+    }
+    // map section names: Emerald/RS {x,y,w,h,name*} entries; FRLG pointer list starting at mapsec 0x58
+    let names = null;
+    for (const [txt, kind] of [['LITTLEROOT TOWN', 'rse'], ['PALLET TOWN', 'frlg']]) {
+      const t = find(rom, encName(txt)); if (t < 0) continue; const pv = 0x08000000 + t, pb = [pv & 255, (pv >> 8) & 255, (pv >> 16) & 255, pv >>> 24];
+      let q = -1, f = 0; while ((q = find(rom, pb, f)) >= 0 && q % 4) f = q + 1;
+      if (q < 0) continue;
+      if (kind === 'rse') { const base = q - 4; names = (sec) => { const a = u32(rom, base + sec * 8 + 4); return isPtr(rom, a) ? titleCase(decode(rom, a - 0x08000000, 24)) : ''; }; }
+      else names = (sec) => { if (sec < 0x58) return ''; const a = u32(rom, q + (sec - 0x58) * 4); return isPtr(rom, a) ? titleCase(decode(rom, a - 0x08000000, 24)) : ''; };
+      break;
+    }
+    D.maps = { groups, wild, names: names || (() => ''), at: { mapGroups: gm, wild: wh } };
+    return D.maps;
+  }
+  // one map: size, blocks (metatile | collision<<10), per-metatile behavior, warps, people, connections, name
+  function mapData(rom, D, g, n) {
+    const M = readMaps(rom, D); if (!M || !M.groups[g] || M.groups[g][n] === undefined) return null;
+    const h = M.groups[g][n], lo = u32(rom, h) - 0x08000000;
+    const w = u32(rom, lo), ht = u32(rom, lo + 4), mp = u32(rom, lo + 12) - 0x08000000;
+    const blocks = new Uint16Array(w * ht); for (let i = 0; i < w * ht; i++) blocks[i] = u16(rom, mp + i * 2);
+    const frlg = D.game === 'FRLG', nPrim = frlg ? 640 : 512;
+    const behaviorOf = (tsPtr, idx) => {
+      if (!isPtr(rom, tsPtr)) return 0; const to = tsPtr - 0x08000000; const ap = u32(rom, to + (frlg ? 0x14 : 0x10)); if (!isPtr(rom, ap)) return 0;
+      return frlg ? u32(rom, ap - 0x08000000 + idx * 4) & 0x1FF : u16(rom, ap - 0x08000000 + idx * 2) & 0xFF;
+    };
+    const p1 = u32(rom, lo + 16), p2 = u32(rom, lo + 20), beh = new Map();
+    const behavior = (m) => { if (!beh.has(m)) beh.set(m, m < nPrim ? behaviorOf(p1, m) : behaviorOf(p2, m - nPrim)); return beh.get(m); };
+    const ev = u32(rom, h + 4), warps = [], people = [];
+    if (isPtr(rom, ev)) {
+      const eo = ev - 0x08000000, nObj = rom[eo], nWarp = rom[eo + 1], op = u32(rom, eo + 4), wp = u32(rom, eo + 8);
+      if (isPtr(rom, wp)) for (let i = 0; i < nWarp; i++) { const o = wp - 0x08000000 + i * 8; warps.push({ x: (u16(rom, o) << 16) >> 16, y: (u16(rom, o + 2) << 16) >> 16, warpId: rom[o + 5], num: rom[o + 6], group: rom[o + 7] }); }
+      if (isPtr(rom, op)) for (let i = 0; i < nObj; i++) { const o = op - 0x08000000 + i * 24; people.push({ x: (u16(rom, o + 4) << 16) >> 16, y: (u16(rom, o + 6) << 16) >> 16, trainer: u16(rom, o + 12) !== 0 }); }
+    }
+    const cn = u32(rom, h + 12), connections = [];
+    if (isPtr(rom, cn)) { const co = cn - 0x08000000, cnt = u32(rom, co), cp = u32(rom, co + 4); if (isPtr(rom, cp) && cnt < 10) for (let i = 0; i < cnt; i++) { const o = cp - 0x08000000 + i * 12; connections.push({ dir: ['', 'south', 'north', 'west', 'east', 'dive', 'emerge'][rom[o]] || '', offset: u32(rom, o + 4) | 0, group: rom[o + 8], num: rom[o + 9] }); } }
+    const sec = rom[h + 0x14];
+    return { g, n, w, h: ht, blocks, behavior, warps, people, connections, sec, name: M.names(sec), wild: M.wild.get(g * 256 + n) || null };
+  }
+  // where the player is: SaveBlock1 {pos x,y s16; location group, num, warpId}. Pointer in IWRAM (E/FRLG) or fixed (RS)
+  const SB1 = { E: { ptr: 0x03005D8C, party: 0x234 }, FRLG: { ptr: 0x03005008, party: 0x34 }, RS: { fixed: 0x02025734, party: 0x234 } };
+  function sb1Ok(mem, a, D, partyLen) {
+    if (a < 0x02000000 || a >= 0x02040000 - 0x300) return false;
+    const b = mem(a, 0x240), M = D.maps; const g = b[4], n = b[5];
+    if (!M || !M.groups[g] || n >= M.groups[g].length) return false;
+    const L = SB1[D.game] || SB1.E; return !partyLen || b[L.party] === partyLen;
+  }
+  function findSB1(mem, D, partyLen) {
+    const L = SB1[D.game] || SB1.E;
+    if (L.ptr) { const p = u32(mem(L.ptr, 4), 0); if (sb1Ok(mem, p, D, partyLen)) return { ptr: L.ptr }; }
+    if (L.fixed && sb1Ok(mem, L.fixed, D, partyLen)) return { fixed: L.fixed };
+    const iw = mem(0x03000000, 0x8000);
+    for (let o = 0; o < 0x8000; o += 4) { const p = u32(iw, o); if (p >= 0x02000000 && p < 0x02040000 && sb1Ok(mem, p, D, partyLen)) return { ptr: 0x03000000 + o }; }
+    return null;
+  }
+  function position(mem, D, where) {
+    const a = where.ptr ? u32(mem(where.ptr, 4), 0) : where.fixed; if (a < 0x02000000 || a >= 0x02040000) return null;
+    const b = mem(a, 8); return { x: (u16(b, 0) << 16) >> 16, y: (u16(b, 2) << 16) >> 16, group: b[4], num: b[5] };
+  }
+  // shortest walk on the map grid (no surfing); ledges only downhill in their direction
+  function path(md, sx, sy, tx, ty) {
+    const { w, h, blocks } = md, prev = new Int32Array(w * h).fill(-1), q = [sy * w + sx];
+    const walk = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+    const water = (b) => b >= 0x10 && b <= 0x17 && b !== 0x16;
+    if (!walk(sx, sy)) return null; prev[sy * w + sx] = sy * w + sx;
+    const goal = ty * w + tx;
+    for (let i = 0; i < q.length; i++) {
+      const c = q[i]; if (c === goal) break; const x = c % w, y = (c / w) | 0;
+      for (const [dx, dy, jump] of [[0, 1, 0x3B], [0, -1, 0x3A], [1, 0, 0x38], [-1, 0, 0x39]]) {
+        let nx = x + dx, ny = y + dy; if (!walk(nx, ny)) continue;
+        let k = ny * w + nx; const bl = blocks[k], be = md.behavior(bl & 0x3FF);
+        if (be === jump) { nx += dx; ny += dy; if (!walk(nx, ny)) continue; k = ny * w + nx; }
+        else if (k !== goal && ((bl & 0xC00) || water(be) || (be >= 0x38 && be <= 0x3F))) continue;
+        if (prev[k] >= 0) continue; prev[k] = c; q.push(k);
+      }
+    }
+    if (prev[goal] < 0) return null;
+    const out = []; for (let c = goal; c !== sy * w + sx; c = prev[c]) out.push([c % w, (c / w) | 0]); return out.reverse();
+  }
+
   // ---------------------------------------------------------------- damage (Gen 3 formula, no items/abilities/weather)
   const stageMul = (s) => (s >= 0 ? (2 + s) / 2 : 2 / (2 - s));
   function damage(D, atk, def, mv, crit) {
@@ -403,6 +530,6 @@
     FRLG: [['Brock', 'Pewter City', 'Rock', 14], ['Misty', 'Cerulean City', 'Water', 21], ['Lt. Surge', 'Vermilion City', 'Electric', 24], ['Erika', 'Celadon City', 'Grass', 29], ['Koga', 'Fuchsia City', 'Poison', 43], ['Sabrina', 'Saffron City', 'Psychic', 43], ['Blaine', 'Cinnabar Island', 'Fire', 47], ['Giovanni', 'Viridian City', 'Ground', 50]],
   };
 
-  const Gen3 = { TYPES, NATURES, STAT_NAMES, PHYSICAL_TYPES, GYMS, LAYOUT, natureMod, decode, encode, readRom, effectiveness, expFor, levelFor, decodeMon, encodeMon, calcStats, derive, setLevel, setNature, parseSave, writeSave, trainer, setMoney, setCoins, flag, setFlag, party, setPartyMon, boxMon, setBoxMon, boxName, pocket, setPocket, Live, damage, battleMon, u16, u32 };
+  const Gen3 = { TYPES, NATURES, STAT_NAMES, PHYSICAL_TYPES, GYMS, LAYOUT, natureMod, decode, encode, readRom, effectiveness, expFor, levelFor, decodeMon, encodeMon, calcStats, derive, setLevel, setNature, parseSave, writeSave, trainer, setMoney, setCoins, flag, setFlag, party, setPartyMon, boxMon, setBoxMon, boxName, pocket, setPocket, Live, damage, battleMon, u16, u32, readMaps, mapData, findSB1, position, path };
   if (typeof module !== 'undefined' && module.exports) module.exports = Gen3; else root.Gen3 = Gen3;
 })(typeof window !== 'undefined' ? window : globalThis);
