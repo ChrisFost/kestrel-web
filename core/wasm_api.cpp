@@ -285,8 +285,17 @@ EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_gba ? g_gba->peek8((uint32_t)a
 
 EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
 
-// cheats (GB/GBC GameShark / Game Genie)
-EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { return g_gba ? g_gba->add_cheat_code(code) : g_gb ? g_gb->add_cheat_code(code) : 0; }
+// cheats. GB/GBC: one GameShark / Game Genie code per call. GBA: one whole cheat (all its lines) per call:
+// CodeBreaker, GameShark v1/v2, Action Replay v3 / GameShark SP (encrypted or not), or AAAAAAAA:VV.
+static std::string g_cheat_err;
+EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { g_cheat_err.clear(); return g_gba ? g_gba->add_cheat_code(code, &g_cheat_err) : g_gb ? g_gb->add_cheat_code(code) : 0; }
+EMSCRIPTEN_KEEPALIVE const char* k_cheat_error() { return g_cheat_err.c_str(); }
+// write RAM for the Gen 3 quick cheats (EWRAM/IWRAM only)
+EMSCRIPTEN_KEEPALIVE void k_poke(int a, int w, int v) {
+    uint32_t ad = (uint32_t)a;
+    if (!g_gba || ((ad >> 24) != 2 && (ad >> 24) != 3)) return;
+    g_gba->cheat_write(ad, w, (uint32_t)v);
+}
 EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); if (g_gba) g_gba->clear_cheats(); }
 
 // link cable (GB/GBC)

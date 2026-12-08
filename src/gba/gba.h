@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "gba_cheats.h"
 
 namespace gba {
 
@@ -45,10 +46,14 @@ public:
     std::vector<uint8_t> save_state() const;
     bool load_state(const std::vector<uint8_t>& s);
 
-    // cheats: CodeBreaker (unencrypted "3AAAAAAA 00VV" / "8AAAAAAA VVVV") or raw "AAAAAAAA:VV[VV[VVVV]]",
-    // written to memory after every frame
-    bool add_cheat_code(const std::string& code);
-    void clear_cheats() { cheats_.clear(); }
+    // cheats: one cheat (all its lines) per call. CodeBreaker, GameShark v1/v2, Action Replay v3 / GameShark SP
+    // (encrypted or not) or raw "AAAAAAAA:VV[VV[VVVV]]"; run after every frame. ROM patch codes change the
+    // loaded ROM in memory only and are undone by clear_cheats().
+    bool add_cheat_code(const std::string& code, std::string* err = nullptr);
+    void clear_cheats();
+    // cheat memory access (used by the cheat runner)
+    uint32_t cheat_read(uint32_t a, int w);
+    void cheat_write(uint32_t a, int w, uint32_t v);
 
     // link cable: attach to a cable as player `id` (0 = parent). Passing nullptr unplugs.
     void link_attach(LinkCable* cable, int id) { cable_ = cable; link_id_ = id; }
@@ -178,8 +183,9 @@ private:
     void rtc_latch_time();
     void rtc_command_done();
 
-    struct Cheat { uint32_t addr, val; int size; };
-    std::vector<Cheat> cheats_;
+    std::vector<CheatOp> cheats_;
+    struct RomUndo { uint32_t off; uint16_t old; };
+    std::vector<RomUndo> rom_undo_;
     void apply_cheats();
 
     // ---------------- serial ----------------

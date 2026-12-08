@@ -118,6 +118,17 @@ const G3 = {
     if (!this.md || this.md.g !== pos.group || this.md.n !== pos.num) { this.md = Gen3.mapData(this.rom, this.D, pos.group, pos.num); this.tgt = 0; this.mapImg = null; }
     return pos;
   },
+  // true only while the overworld runs: map header loaded, map grid set up and the player's object active
+  // (pret symbols gMapHeader, gBackupMapLayout, gObjectEvents, gPlayerAvatar; US releases)
+  FIELD: { E: [0x02037318, 0x03005DC0, 0x02037350, 0x02037590], FRLG: [0x02036DFC, 0x03005040, 0x02036E38, 0x02037078], RS: [0x0202E828, 0x03004870, 0x030048A0, 0x0202E858] },
+  inField() {
+    const F = this.FIELD[this.D.game]; if (!F) return true;
+    const r32 = (a) => Gen3.u32(this.mem(a, 4), 0);
+    const lay = r32(F[0]); if (lay < 0x08000000 || lay >= 0x0A000000) return false;
+    const w = r32(F[1]), h = r32(F[1] + 4); if (w <= 15 || h <= 14 || w > 400 || h > 400) return false;
+    const id = this.mem(F[3] + 5, 1)[0]; if (id >= 16) return false;
+    return (this.mem(F[2] + id * 0x24, 1)[0] & 1) === 1;
+  },
   targets(pos) {
     const md = this.md, out = [];
     md.warps.forEach((w, i) => out.push({ x: w.x, y: w.y, label: 'Door/stairs ' + (i + 1) + this.destName(w.group, w.num) }));
@@ -164,7 +175,7 @@ const G3 = {
       const t = tl[this.tgt], p = Gen3.path(md, pos.x, pos.y, t.x, t.y);
       this.curPath = p || []; this.curTarget = t;
       G.lines.unshift({ s: [['Map: ', C.dim], [md.name || '?', C.head], ['  Target: ', C.dim], [t.label, C.warn], [p ? `  (${p.length} steps)` : '  (no walking path: needs Surf, Cut, Strength or a ledge)', p ? C.dim : C.bad]] });
-      d.overlay_ok = !d.battle && Assist.guide;
+      d.overlay_ok = !d.battle && Assist.guide && this.inField();
       d.overlay = this.curPath.map(([x, y]) => [112 + (x - pos.x) * 16 + 8, 72 + (y - pos.y) * 16 + 8]);
       d.target = [112 + (t.x - pos.x) * 16 + 8, 72 + (t.y - pos.y) * 16 + 8];
     }
@@ -224,3 +235,78 @@ const G3 = {
     if (missing.length) X.lines.push({ s: [['Missing (first 60): ', C.dim], [missing.join(', '), C.text]] });
   },
 };
+
+// Gen 3 quick cheats: written straight into the running game's RAM a few times a second. They find the
+// save blocks by pointer (Emerald and FR/LG move them around), so they keep working after every door.
+// Nothing is changed in the ROM or the battery save; the game saves the result only if you save in-game.
+const G3C = {
+  on: new Set(), t: 0,
+  SB2: { E: { ptr: 0x03005D90 }, FRLG: { ptr: 0x0300500C }, RS: { fixed: 0x02024EA4 } },
+  VARS: { E: 0x139C, FRLG: 0x1000, RS: 0x1340 }, // SaveBlock1 event variables (VAR_0x4000 is index 0)
+  REPEL: { E: 0x21, FRLG: 0x20, RS: 0x21 },     // VAR_REPEL_STEP_COUNT
+  ITEM: { RARE_CANDY: 68, PP_UP: 69, MASTER_BALL: 1, MAX_REVIVE: 25, MAX_ELIXIR: 37, NUGGET: 110 },
+  list() {
+    return [
+      ['Money', 'Max money (999,999)', 'money'],
+      ['Money', 'Max Game Corner coins (9,999)', 'coins'],
+      ['Story', 'All 8 badges', 'badges'],
+      ['Walking', 'Infinite Repel (weaker wild Pokémon stay away)', 'repel'],
+      ['Party', 'Party always healed (outside battle)', 'heal'],
+      ['Battle', 'Your Pokémon never faints (HP refilled)', 'godmode'],
+      ['Battle', 'Infinite PP in battle', 'pp'],
+      ['Battle', 'Enemy has 1 HP', 'foe1hp'],
+      ['Items', '99 Rare Candy in the bag', 'item:RARE_CANDY:0'],
+      ['Items', '99 PP Up in the bag', 'item:PP_UP:0'],
+      ['Items', '99 Max Revive in the bag', 'item:MAX_REVIVE:0'],
+      ['Items', '99 Max Elixir in the bag', 'item:MAX_ELIXIR:0'],
+      ['Items', '99 Nugget in the bag', 'item:NUGGET:0'],
+      ['Items', '99 Master Balls in the bag', 'item:MASTER_BALL:2'],
+    ].map(([cat, name, smart]) => ({ cat, name, codes: [], smart }));
+  },
+  set(keys) { this.on = new Set(keys); this.nameKey = undefined; },
+  mem(a, n) { return G3.mem(a, n); },
+  r16(a) { return Gen3.u16(this.mem(a, 2), 0); },
+  r32(a) { return Gen3.u32(this.mem(a, 4), 0); },
+  w(a, w, v) { Core.m._k_poke(a, w, v | 0); },
+  base(L) { const a = L.ptr ? this.r32(L.ptr) : L.fixed; return a >= 0x02000000 && a < 0x0203F000 ? a : 0; },
+  tick() {
+    if (!this.on.size || !G3.D || ++this.t % 6) return;
+    const D = G3.D, L = Gen3.LAYOUT[D.game]; if (!L) return;
+    const st = G3.live.read((a, n) => this.mem(a, n), performance.now());
+    if (!st.ok) return;
+    if (!G3.where) G3.where = Gen3.findSB1((a, n) => this.mem(a, n), D, st.party.length);
+    const sb1 = G3.where ? (G3.where.ptr ? this.r32(G3.where.ptr) : G3.where.fixed) : 0;
+    let sb2 = this.base(this.SB2[D.game] || this.SB2.E);
+    if (sb2) { // check it: SaveBlock2 starts with the trainer's name and ID, the same as in the battery save
+      if (this.nameKey === undefined) { const S = G3.readSave(); this.nameKey = S ? Array.from(S.sb2.subarray(0, 14)).join(',') : null; }
+      if (this.nameKey && Array.from(this.mem(sb2, 14)).join(',') !== this.nameKey) sb2 = 0;
+    }
+    const key = sb2 && L.key >= 0 ? this.r32(sb2 + L.key) : 0;
+    const inBattle = !!st.battle;
+    for (const k of this.on) {
+      if (k === 'money' && sb1 && (sb2 || L.key < 0)) this.w(sb1 + L.money, 4, (999999 ^ key) >>> 0);
+      else if (k === 'coins' && sb1 && (sb2 || L.key < 0)) this.w(sb1 + L.coins, 2, (9999 ^ key) & 0xFFFF);
+      else if (k === 'badges' && sb1) { const f = L.badge1; for (let i = 0; i < 8; i++) { const a = sb1 + L.flags + ((f + i) >> 3); this.w(a, 1, this.mem(a, 1)[0] | (1 << ((f + i) & 7))); } }
+      else if (k === 'repel' && sb1 && !inBattle) { const a = sb1 + this.VARS[D.game] + this.REPEL[D.game] * 2; if (this.r16(a) < 50) this.w(a, 2, 250); }
+      else if (k === 'heal' && !inBattle && G3.live.partyAt) {
+        for (let i = 0; i < st.party.length; i++) { const o = G3.live.partyAt + i * 100; const max = this.r16(o + 88); if (max && this.r16(o + 86) !== max) this.w(o + 86, 2, max); if (this.r32(o + 80)) this.w(o + 80, 4, 0); }
+      } else if (inBattle && G3.live.bmAt) {
+        const me = G3.live.bmAt, foe = me + 0x58;
+        if (k === 'godmode') { const max = this.r16(me + 0x2C); if (max && this.r16(me + 0x28) < max) this.w(me + 0x28, 2, max); }
+        else if (k === 'foe1hp') { if (this.r16(foe + 0x28) > 1) this.w(foe + 0x28, 2, 1); }
+        else if (k === 'pp') for (let j = 0; j < 4; j++) { const mv = D.moves[this.r16(me + 0x0C + j * 2)]; if (mv && mv.pp && this.mem(me + 0x24 + j, 1)[0] < mv.pp) this.w(me + 0x24 + j, 1, mv.pp); }
+      }
+      if (k.startsWith('item:') && sb1) {
+        const [, name, pk] = k.split(':'), id = this.ITEM[name], P = L.pockets[+pk]; if (!P) continue;
+        const ik = L.key >= 0 && sb2 ? key & 0xFFFF : 0;
+        let slot = -1, empty = -1;
+        for (let i = 0; i < P[2]; i++) { const a = sb1 + P[1] + i * 4, it = this.r16(a); if (it === id) { slot = i; break; } if (!it && empty < 0) empty = i; }
+        if (slot < 0) slot = empty; if (slot < 0) continue;
+        const a = sb1 + P[1] + slot * 4;
+        if (this.r16(a) !== id) this.w(a, 2, id);
+        if (((this.r16(a + 2) ^ ik) & 0xFFFF) !== 99) this.w(a + 2, 2, (99 ^ ik) & 0xFFFF);
+      }
+    }
+  },
+};
+window.G3C = G3C;

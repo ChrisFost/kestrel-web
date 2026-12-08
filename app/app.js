@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v41 (Dec 8)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v42 (Dec 8)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -519,7 +519,7 @@ const NP = {
     if (!Core || !Player.game || Player.game.system !== 'gba') return;
     this.end();
     this.phase = 'sync'; this.peerHello = null; this.peerState = null; this.rx = null; this.told = false;
-    Core.m._k_cheat_clear(); // the other phone runs your game without your cheats, so they are off while linked
+    Core.m._k_cheat_clear(); if (window.G3C) G3C.set([]); // the other phone runs your game without your cheats, so they are off while linked
     this.myState = Core.state();
     const T = Math.floor(Date.now() / 1000) - new Date().getTimezoneOffset() * 60;
     this.myHello = { v: APP_VERSION.split(' ')[0], sha: Player.game.id, name: Player.game.name, T, D: this.D };
@@ -625,13 +625,28 @@ const Cheats = {
   apply() {
     if (!Core) return;
     Core.m._k_cheat_clear();
+    if (window.G3C) G3C.set([]);
     if (!this.list) return 0;
-    let n = 0;
+    let n = 0; const smart = []; this.bad = [];
+    const gba = Player.game && Player.game.system === 'gba';
     for (const c of this.list.cheats) if (this.enabled.includes(c.name)) {
-      for (const code of this.codes(c.codes)) { const p = Core.m.stringToNewUTF8(code); Core.m._k_cheat_add(p); Core.m._free(p); }
-      n++;
+      if (c.smart) { smart.push(c.smart); n++; continue; }
+      // GBA: the whole cheat in one call (GameShark / Action Replay codes need all their lines together)
+      const parts = gba ? [c.codes.join(' ')] : this.codes(c.codes);
+      let ok = true;
+      for (const code of parts) { const p = Core.m.stringToNewUTF8(code); if (!Core.m._k_cheat_add(p)) ok = false; Core.m._free(p); }
+      if (ok) n++; else this.bad.push(c.name);
     }
+    if (smart.length && window.G3C) G3C.set(smart);
     return n;
+  },
+  // Gen 3 Pokémon: Kestrel's own quick cheats (they follow the moving save blocks)
+  addGen3() {
+    if (!window.G3C || !Player.game || Player.game.system !== 'gba' || !Assist.g3) return;
+    if (!this.list) this.list = { game: Player.game.name, match: true, cheats: [] };
+    const have = new Set(this.list.cheats.map((c) => c.name));
+    this.list.cheats = [...G3C.list().filter((c) => !have.has(c.name)), ...this.list.cheats];
+    this.apply();
   },
   // GBA CodeBreaker codes are written "82025BC4 03E7": put the two halves back together
   codes(list) {
@@ -644,12 +659,16 @@ const Cheats = {
   // "Add code": keeps the game's own list and adds the new line to this game's custom list
   async addCode(name, code) {
     const g = Player.game; if (!g || !code.trim()) return;
-    const p = Core.m.stringToNewUTF8(code.trim()); const ok = Core.m._k_cheat_add(p); Core.m._free(p); this.apply();
-    if (!ok) { alert(g.system === 'gba' ? 'Kestrel can read CodeBreaker codes (like 82025BC4 03E7) and address:value (like 02025BC4:03E7). Encrypted GameShark / Action Replay codes are not supported yet.' : 'That does not look like a GameShark (8 digits) or Game Genie (6 or 9 digits) code.'); return; }
-    name = (name.trim() || code.trim()).replace(/[\[\]=]/g, ' ');
-    const cur = (await setting('cht:' + g.id, null)) || (this.list ? this.list.cheats.map((c) => `[${c.cat}] ${c.name} = ${c.codes.join(' ')}`).join('\n') : '');
-    await setSetting('cht:' + g.id, cur + `\n[Mine] ${name} = ${code.trim()}`);
-    await Cheats.forGame(g);
+    code = code.trim().replace(/\s+/g, ' ');
+    let ok = true, why = '';
+    if (g.system === 'gba') { const p = Core.m.stringToNewUTF8(code); ok = !!Core.m._k_cheat_add(p); Core.m._free(p); why = Core.m.UTF8ToString(Core.m._k_cheat_error()); }
+    else for (const c of this.codes(code.split(' '))) { const p = Core.m.stringToNewUTF8(c); if (!Core.m._k_cheat_add(p)) ok = false; Core.m._free(p); }
+    this.apply();
+    if (!ok) { alert(g.system === 'gba' ? 'Kestrel could not read that code' + (why ? ' (' + why + ')' : '') + '. It reads CodeBreaker (82025BC4 03E7), GameShark v1/v2 and Action Replay v3 / GameShark SP (8+8 digits, encrypted or not), and address:value (02025BC4:03E7). Paste all lines of one cheat together. If the guess is wrong, start with GS: , AR: , GSRAW: or ARRAW: .' : 'That does not look like a GameShark (8 digits) or Game Genie (6 or 9 digits) code.'); return; }
+    name = (name.trim() || code).replace(/[\[\]=]/g, ' ');
+    const cur = (await setting('cht:' + g.id, null)) || (this.list ? this.list.cheats.filter((c) => !c.smart).map((c) => `[${c.cat}] ${c.name} = ${c.codes.join(' ')}`).join('\n') : '');
+    await setSetting('cht:' + g.id, cur + `\n[Mine] ${name} = ${code}`);
+    await Cheats.forGame(g); this.addGen3();
     this.enabled = [...this.enabled, name]; await setSetting('cheats:' + Player.skey, this.enabled); this.apply();
     this.render(); toast('Added and turned on: ' + name);
   },
@@ -657,10 +676,11 @@ const Cheats = {
     const box = $('#cheat-list'); box.innerHTML = '';
     if (Assist.ok) {
       const words = filter.toLowerCase().split(/\s+/).filter(Boolean).map((w) => w.replace(/s$/, ''));
-      for (const t of TOOLS) {
+      const TL = Assist.g3 ? TOOLS3 : TOOLS;
+      for (const t of TL) {
         const hay = (t.name + ' ' + t.keys).toLowerCase();
         if (words.length && !words.every((w) => hay.includes(w))) continue;
-        if (!words.length && t !== TOOLS[0]) continue;
+        if (!words.length && t !== TL[0]) continue;
         const b = document.createElement('button'); b.className = 'tool-row';
         b.innerHTML = '<span>🛠</span><span></span><span class="cat">Tool</span>'; b.children[1].textContent = t.name;
         b.onclick = () => { closeSheets(); Editor.open(t.tab); };
@@ -677,7 +697,7 @@ const Cheats = {
         await setSetting('cheats:' + Player.skey, this.enabled);
         const n = this.apply(); toast(n ? `${n} cheat(s) on` : 'Cheats off');
       };
-      const nm = document.createElement('span'); nm.textContent = c.name;
+      const nm = document.createElement('span'); nm.textContent = c.name + ((this.bad || []).includes(c.name) ? '  ⚠ code not readable' : '') + (c.smart ? '  ✦' : '');
       const cat = document.createElement('span'); cat.className = 'cat'; cat.textContent = c.cat;
       l.append(cb, nm, cat); box.appendChild(l);
     }
@@ -706,6 +726,7 @@ const Player = {
     game.played = Date.now(); await DB.put('games', game);
     this.w = Core.m._k_width(); this.h = Core.m._k_height();
     const cv = $('#screen'); cv.width = this.w; cv.height = this.h;
+    const ovc = $('#overlay'); ovc.width = this.w * 4; ovc.height = this.h * 4; // same shape as the screen (GBA is 3:2, GB 10:9)
     this.ctx2d = cv.getContext('2d'); this.img = this.ctx2d.createImageData(this.w, this.h);
     document.body.classList.toggle('gba', game.system === 'gba');
     document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' ? 'visible' : 'hidden');
@@ -788,6 +809,7 @@ const Player = {
         Core.m._k_set_keys(Pad.poll());
         for (let i = 0; i < n; i++) {
           Core.m._k_run_frame();
+          if (G3C.on.size) G3C.tick();
           Link.pump();
           if (Core.m._k_link_stalled && Core.m._k_link_stalled()) break; // waiting for the partner: one frame per screen frame, even on Fast (keeps link timeouts in real seconds)
         }
@@ -875,7 +897,7 @@ const Assist = {
     this.ok = this.g3 || !!(Core && Core.m._k_assist_ok());
     this.guide = await setting('guide', true);
     if (this.ok && !this.g3) Core.m._k_assist_guide(this.guide ? 1 : 0);
-    if (this.g3) { G3.have = null; }
+    if (this.g3) { G3.have = null; Cheats.addGen3(); }
     document.body.classList.toggle('assist', this.ok);
     $('#info-strip').classList.toggle('hidden', !this.ok);
     $('#menu-sheet [data-act=guide]').classList.toggle('hidden', !this.ok);
@@ -902,15 +924,15 @@ const Assist = {
   clearOverlay() { const c = $('#overlay'); c.getContext('2d').clearRect(0, 0, c.width, c.height); },
   drawOverlay() {
     const d = this.data, c = $('#overlay'), x = c.getContext('2d');
-    const S = c.width / Player.w;
+    const S = c.width / Player.w, T = c.height / Player.h;
     x.clearRect(0, 0, c.width, c.height);
     if (!d || !d.ok || !this.guide || d.battle || !d.overlay_ok) return;
     for (const [px, py] of d.overlay) {
-      x.fillStyle = 'rgba(48,32,0,0.7)'; x.fillRect(px * S - 7, py * S - 7, 14, 14);
-      x.fillStyle = '#ffd84a'; x.fillRect(px * S - 5, py * S - 5, 10, 10);
+      x.fillStyle = 'rgba(48,32,0,0.7)'; x.fillRect(px * S - 7, py * T - 7, 14, 14);
+      x.fillStyle = '#ffd84a'; x.fillRect(px * S - 5, py * T - 5, 10, 10);
     }
     const [tx, ty] = d.target;
-    if (tx >= 0 && ty >= 0 && tx < Player.w && ty < Player.h) { x.strokeStyle = '#ff5a78'; x.lineWidth = 4; x.strokeRect(tx * S - 26, ty * S - 26, 52, 52); }
+    if (tx >= 0 && ty >= 0 && tx < Player.w && ty < Player.h) { x.strokeStyle = '#ff5a78'; x.lineWidth = 4; x.strokeRect(tx * S - 26, ty * T - 26, 52, 52); }
   },
   lineHTML(l) {
     const span = (t, c) => `<span style="color:${hex(c)}">${t.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
@@ -1027,6 +1049,18 @@ const TOOLS = [
   { name: 'Trainer: money, coins, badges, names', keys: 'money cash coins badges trainer name rival id edit', tab: 'trainer' },
   { name: 'Battle: rule sets, vs computer, 2 players, room code', keys: 'battle fight vs versus pvp link rules doubles vgc little cup legendary', tab: 'battle' },
   { name: 'Pokédex: seen / owned', keys: 'pokedex pokédex dex seen owned caught complete', tab: 'dex' },
+];
+
+// the same tools for Gen 3 (tabs of editor/gen3editor.html)
+const TOOLS3 = [
+  { name: 'Pokémon editor (PKHeX-style)', keys: 'edit editor pkhex change modify pokemon pokémon mon party box stats ivs evs nature shiny moves level nickname species ability item', tab: 'party' },
+  { name: 'Give / spawn a Pokémon (empty party or box slot)', keys: 'give spawn add new get create catch pokemon pokémon mon shiny', tab: 'party' },
+  { name: 'Edit party Pokémon', keys: 'edit change party pokemon pokémon level moves ivs evs nature shiny species nickname heal', tab: 'party' },
+  { name: 'Edit PC boxes', keys: 'edit pc box boxes storage pokemon pokémon', tab: 'boxes' },
+  { name: 'Edit bag and PC items', keys: 'edit bag item items add give inventory balls potions tm hm berries key pc', tab: 'bag' },
+  { name: 'Trainer: money, coins, badges', keys: 'money cash coins badges trainer', tab: 'trainer' },
+  { name: 'Pokédex: seen / owned', keys: 'pokedex pokédex dex seen owned caught complete', tab: 'dex' },
+  { name: 'Battle: Gen 3 rules, vs computer, 2 players, room code', keys: 'battle fight vs versus pvp link rules doubles room online', tab: 'battle' },
 ];
 
 // ------------------------------------------------------------------ profiles sheet
@@ -1301,7 +1335,7 @@ $('#file-cht').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const text = await f.text();
   await setSetting('cht:' + Player.game.id, text);
-  await Cheats.forGame(Player.game); Cheats.render();
+  await Cheats.forGame(Player.game); Cheats.addGen3(); Cheats.render();
 });
 
 // ------------------------------------------------------------------ share the website link (link only, never games or saves)

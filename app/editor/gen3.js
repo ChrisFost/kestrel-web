@@ -102,7 +102,13 @@
     const items = [];
     const mb = encName('MASTER BALL'); p = find(rom, mb);
     while (p >= 0 && !(find(rom.subarray(p + 44, p + 44 + 11), encName('ULTRA BALL')) === 0)) p = find(rom, mb, p + 1);
-    if (p >= 0) for (let i = 0, a = p - 44; i < 400 && (i === 0 || u16(rom, a + i * 44 + 14) === i); i++) items.push(i ? titleCase(decode(rom, a + i * 44, 14)) : '(none)');
+    // count by the item id stored at +14; unused slots ("????????") store 0 there, so they don't end the table
+    if (p >= 0) for (let i = 0, a = p - 44; i < 400; i++) {
+      const id = u16(rom, a + i * 44 + 14);
+      if (i && id !== i && !(id === 0 && nameOk(a + i * 44, 14))) break;
+      items.push(i ? titleCase(decode(rom, a + i * 44, 14)) : '(none)');
+    }
+    while (items.length > 1 && /^\?+$/.test(items[items.length - 1])) items.pop();
     // learnsets: pointer table whose entries 0 and 1 both point at Bulbasaur's list (Tackle 1, Growl 4, Leech Seed 7)
     const learn = [];
     const ls = find(rom, [0x21, 0x02, 0x2D, 0x08, 0x49, 0x0E]);
@@ -238,11 +244,11 @@
   const SIZES = [0xF2C, 0xF24, 0x890, 0xF80, 0xF08, 0xD98, 0xC40, 0x7D0, 0xCC4, 0x450, 0xBB0];
   function secSum(b, off, n) { let s = 0; for (let i = 0; i < n; i += 4) s = (s + u32(b, off + i)) >>> 0; return ((s >>> 16) + (s & 0xFFFF)) & 0xFFFF; }
   const LAYOUT = {
-    E: { partyCount: 0x234, party: 0x238, money: 0x490, coins: 0x494, key: 0xAC, flags: 0x1270, badge1: 0x867,
+    E: { partyCount: 0x234, party: 0x238, money: 0x490, coins: 0x494, key: 0xAC, flags: 0x1270, badge1: 0x867, seen1: 0x988, seen2: 0x3B24,
       pockets: [['Items', 0x560, 30], ['Key items', 0x5D8, 30], ['Poké Balls', 0x650, 16], ['TMs & HMs', 0x690, 64], ['Berries', 0x790, 46]], pc: [0x498, 50] },
-    RS: { partyCount: 0x234, party: 0x238, money: 0x490, coins: 0x494, key: -1, flags: 0x1220, badge1: 0x807,
+    RS: { partyCount: 0x234, party: 0x238, money: 0x490, coins: 0x494, key: -1, flags: 0x1220, badge1: 0x807, seen1: 0x938, seen2: 0x3A8C,
       pockets: [['Items', 0x560, 20], ['Key items', 0x5B0, 20], ['Poké Balls', 0x600, 16], ['TMs & HMs', 0x640, 64], ['Berries', 0x740, 46]], pc: [0x498, 50] },
-    FRLG: { partyCount: 0x34, party: 0x38, money: 0x290, coins: 0x294, key: 0xF20, flags: 0xEE0, badge1: 0x820,
+    FRLG: { partyCount: 0x34, party: 0x38, money: 0x290, coins: 0x294, key: 0xF20, flags: 0xEE0, badge1: 0x820, seen1: 0x5F8, seen2: 0x3A18,
       pockets: [['Items', 0x310, 42], ['Key items', 0x3B8, 30], ['Poké Balls', 0x430, 13], ['TMs & HMs', 0x464, 58], ['Berries', 0x54C, 43]], pc: [0x298, 30] },
   };
   const prefSize = (g, id) => id === 13 ? 0x7D0 : id === 0 ? ({ E: 0xF2C, FRLG: 0xF24, RS: 0x890 }[g] || 0xF2C) : id === 4 ? ({ E: 0xF08, FRLG: 0xD98, RS: 0xC40 }[g] || 0xF08) : 0xF80;
@@ -292,6 +298,15 @@
   function setFlag(S, f, on) { const L = LAYOUT[S.game], o = L.flags + (f >> 3); S.sb1[o] = on ? S.sb1[o] | (1 << (f & 7)) : S.sb1[o] & ~(1 << (f & 7)); }
   function party(S) { const L = LAYOUT[S.game], n = Math.min(6, S.sb1[L.partyCount]); const out = []; for (let i = 0; i < n; i++) out.push(decodeMon(S.sb1, L.party + i * 100, true)); return out; }
   function setPartyMon(S, i, m) { const L = LAYOUT[S.game]; encodeMon(S.sb1, L.party + i * 100, m, true); if (i >= S.sb1[L.partyCount]) S.sb1[L.partyCount] = i + 1; }
+  // Pokédex by national number (1..386): owned + seen in SaveBlock2, two more copies of "seen" in SaveBlock1
+  // (the game only counts a Pokémon as seen when all three agree)
+  function dexGet(S, n) { const i = n - 1, b = 1 << (i & 7), o = i >> 3; return { owned: !!(S.sb2[0x28 + o] & b), seen: !!(S.sb2[0x5C + o] & b) }; }
+  function dexSet(S, n, seen, owned) {
+    const L = LAYOUT[S.game], i = n - 1, b = 1 << (i & 7), o = i >> 3;
+    if (owned) seen = true;
+    const put = (arr, at, on) => { arr[at + o] = on ? arr[at + o] | b : arr[at + o] & ~b; };
+    put(S.sb2, 0x28, owned); put(S.sb2, 0x5C, seen); put(S.sb1, L.seen1, seen); put(S.sb1, L.seen2, seen);
+  }
   function boxMon(S, box, slot) { return decodeMon(S.pc, 4 + (box * 30 + slot) * 80, false); }
   function setBoxMon(S, box, slot, m) { const o = 4 + (box * 30 + slot) * 80; if (!m) S.pc.fill(0, o, o + 80); else encodeMon(S.pc, o, m, false); }
   function boxName(S, box) { return decode(S.pc, 0x8344 + box * 9, 9); }
@@ -530,6 +545,6 @@
     FRLG: [['Brock', 'Pewter City', 'Rock', 14], ['Misty', 'Cerulean City', 'Water', 21], ['Lt. Surge', 'Vermilion City', 'Electric', 24], ['Erika', 'Celadon City', 'Grass', 29], ['Koga', 'Fuchsia City', 'Poison', 43], ['Sabrina', 'Saffron City', 'Psychic', 43], ['Blaine', 'Cinnabar Island', 'Fire', 47], ['Giovanni', 'Viridian City', 'Ground', 50]],
   };
 
-  const Gen3 = { TYPES, NATURES, STAT_NAMES, PHYSICAL_TYPES, GYMS, LAYOUT, natureMod, decode, encode, readRom, effectiveness, expFor, levelFor, decodeMon, encodeMon, calcStats, derive, setLevel, setNature, parseSave, writeSave, trainer, setMoney, setCoins, flag, setFlag, party, setPartyMon, boxMon, setBoxMon, boxName, pocket, setPocket, Live, damage, battleMon, u16, u32, readMaps, mapData, findSB1, position, path };
+  const Gen3 = { TYPES, NATURES, STAT_NAMES, PHYSICAL_TYPES, GYMS, LAYOUT, natureMod, decode, encode, readRom, effectiveness, expFor, levelFor, decodeMon, encodeMon, calcStats, derive, setLevel, setNature, parseSave, writeSave, trainer, setMoney, setCoins, flag, setFlag, dexGet, dexSet, party, setPartyMon, boxMon, setBoxMon, boxName, pocket, setPocket, Live, damage, battleMon, u16, u32, readMaps, mapData, findSB1, position, path };
   if (typeof module !== 'undefined' && module.exports) module.exports = Gen3; else root.Gen3 = Gen3;
 })(typeof window !== 'undefined' ? window : globalThis);
