@@ -105,7 +105,7 @@ put(0x32937C+0x8000-((0x32937C)&3),struct.pack('<412I',*ptrs))
 src=open(R+'src/data/items.h').read()
 it=[b'\x00'*44]*377
 for m in re.finditer(r'\[(ITEM_\w+)\]\s*=\s*\{\s*\.name\s*=\s*_\("([^"]*)"\)',src):
-    it[ev(m.group(1))]=enc(m.group(2),14)+b'\x00'*30
+    it[ev(m.group(1))]=enc(m.group(2),14)+struct.pack('<H',ev(m.group(1)))+b'\x00'*28
 put(0x5839A0,b''.join(it))
 src=open(R+'src/pokemon.c').read()
 nd=[0]*411

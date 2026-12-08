@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v40 (Dec 7)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v41 (Dec 8)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -875,11 +875,10 @@ const Assist = {
     this.ok = this.g3 || !!(Core && Core.m._k_assist_ok());
     this.guide = await setting('guide', true);
     if (this.ok && !this.g3) Core.m._k_assist_guide(this.guide ? 1 : 0);
+    if (this.g3) { G3.have = null; }
     document.body.classList.toggle('assist', this.ok);
     $('#info-strip').classList.toggle('hidden', !this.ok);
-    $('#menu-sheet [data-act=guide]').classList.toggle('hidden', !this.ok || this.g3);
-    $('#panels-tabs [data-tab=area]').classList.toggle('hidden', this.g3);
-    $('#panels-tabs [data-tab=guide]').textContent = this.g3 ? 'Guide' : 'Guide map';
+    $('#menu-sheet [data-act=guide]').classList.toggle('hidden', !this.ok);
     $('#menu-sheet [data-act=editor]').classList.toggle('hidden', !this.ok);
     $('#menu-sheet [data-act=battle]').classList.toggle('hidden', !this.ok);
     $('#menu-sheet [data-act=battle]').textContent = this.g3 ? 'Battle (Gen 3 rules, vs computer, 2 players)…' : 'Battle (rules, vs computer, 2 players, room code)…';
@@ -890,7 +889,7 @@ const Assist = {
   async toggleGuide() {
     if (!this.ok) return;
     this.guide = !this.guide; await setSetting('guide', this.guide);
-    Core.m._k_assist_guide(this.guide ? 1 : 0);
+    if (!this.g3) Core.m._k_assist_guide(this.guide ? 1 : 0);
     toast(this.guide ? 'Guide path on' : 'Guide path off');
     if (!this.guide) this.clearOverlay();
   },
@@ -938,13 +937,13 @@ const Assist = {
     const P = d.panels, t = this.tab;
     let h = '';
     if (t === 'main') h = this.panelHTML(d.battle ? P.battle : P.party);
-    else if (t === 'guide' && d.gen3) h = this.panelHTML(P.guide);
+    else if (t === 'guide' && d.gen3) h = this.panelHTML(P.guide) + (d.map.w ? '<canvas id="minimap"></canvas><div class="row"><button data-act="tgt-prev">◀ Target</button><button data-act="tgt-reset">Nearest</button><button data-act="tgt-next">Target ▶</button></div>' : '');
     else if (t === 'guide') h = this.panelHTML({ ...P.guide, lines: P.guide.lines.filter((l) => !/^G: path|^ *Shift\+T/.test((l.s[0] || [''])[0])) }) + '<canvas id="minimap"></canvas><div class="row"><button data-act="tgt-prev">◀ Target</button><button data-act="tgt-reset">Suggested</button><button data-act="tgt-next">Target ▶</button></div>';
     else if (t === 'area') h = this.panelHTML(P.area);
     else if (t === 'dex') h = this.panelHTML(P.dex);
     const box = $('#panels-body');
     if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h; }
-    if (t === 'guide') this.drawMinimap();
+    if (t === 'guide') { if (d.gen3) G3.drawMap($('#minimap')); else this.drawMinimap(); }
   },
   drawMinimap() {
     const d = this.data, cv = $('#minimap'); if (!cv || !d.map.w) return;
@@ -981,6 +980,7 @@ $('#panels-sheet').addEventListener('click', (e) => {
   const act = b.dataset.act;
   if (act === 'close') { closeSheets(); Player.resume(); }
   else if (act === 'tgt-prev' || act === 'tgt-next' || act === 'tgt-reset') {
+    if (Assist.g3) { G3.cycleTarget(act === 'tgt-prev' ? -1 : act === 'tgt-next' ? 1 : 0); Assist.tick(true); return; }
     Core.m._k_assist_target(act === 'tgt-prev' ? -1 : act === 'tgt-next' ? 1 : 0);
     for (let i = 0; i < 9; i++) Core.m._k_run_frame(); // let the path update (9 frames)
     Assist.tick(true);
@@ -997,6 +997,7 @@ window.KestrelEditorBackend = {
 };
 // Gen 3 editor backend: edits the battery save, then restarts the game so it loads the edited save
 window.KestrelGen3Backend = {
+  async relay() { return (await Link.relayUrl()) || window.KESTREL_RELAY || ''; },
   async rom() { const r = Player.game && await DB.get('roms', Player.game.id); return r ? new Uint8Array(r) : null; },
   async save() { const b = Core.save(); return b && b.length ? b : null; },
   async write(bytes) {
