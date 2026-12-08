@@ -1241,6 +1241,7 @@ std::string Assist::walk_to(gb::GameBoy& g, int sx, int sy) {
     walk_status.clear();
     walk_on_ = true;
     if (!walk_plan(g)) { walk_on_ = false; return walk_status; }
+    if (D.wk.end_x == g.peek(kwXCoord) && D.wk.end_y == g.peek(kwYCoord) && !D.wk.face) { walk_on_ = false; return "Can't get any closer from here"; }
     D.wk.last_x = g.peek(kwXCoord); D.wk.last_y = g.peek(kwYCoord);
     return "";
 }
@@ -1260,18 +1261,17 @@ bool Assist::walk_plan(gb::GameBoy& g) {
     bool goal_free = b == 0 || (b == 2 && r.water);
     int end = -1;
     W.face = 0;
-    if (goal_free && dist[goal] >= 0) end = goal;
-    else if (!goal_free) { // walk next to it (NPC, sign, PC...) and turn to face it
-        static const int face_val[4] = {4, 0, 0xC, 8}; // facing value when looking at the goal from below/above/left/right
-        int best = -1;
-        for (int d = 0; d < 4; d++) {
-            int nx = W.gx + DX[d], ny = W.gy + DY[d];
-            if (!G.in(nx, ny)) continue;
-            int ni = G.idx(nx, ny);
-            if (dist[ni] >= 0 && (best < 0 || dist[ni] < dist[best])) { best = ni; W.face_dir = face_val[d]; }
-        }
-        end = best;
-        if (end >= 0) { int ddx = W.gx - end % G.w, ddy = W.gy - end / G.w; W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp; }
+    // the tapped tile, or if it can't be stood on / reached, the reachable tile closest to it (fewest steps on a tie)
+    int best_d = 1 << 30;
+    for (int i = 0; i < G.w * G.h; i++) {
+        if (dist[i] < 0) continue;
+        int md = std::abs(i % G.w - W.gx) + std::abs(i / G.w - W.gy);
+        if (md < best_d || (md == best_d && dist[i] < dist[end])) { best_d = md; end = i; }
+    }
+    if (end >= 0 && best_d == 1 && !goal_free) { // next to the person/sign tapped: turn to it
+        int ddx = W.gx - end % G.w, ddy = W.gy - end / G.w; // facing values: down 0, up 4, left 8, right 0xC
+        W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp;
+        W.face_dir = ddx > 0 ? 0xC : ddx < 0 ? 8 : ddy > 0 ? 0 : 4;
     }
     if (end < 0) { walk_status = "Can't get there from here"; return false; }
     W.plan.clear();
