@@ -53,6 +53,7 @@ public:
         if (gx_ == s.px && gy_ == s.py && s.px == s.qx && s.py == s.qy) return "That's where you are";
         active_ = true; status.clear(); stuck_ = 0; settle_ = 0; overshoot_ = 0; was_at_end_ = false; last_x_ = -1; last_y_ = -1; plan_.clear(); face_ = 0; face_frames_ = 0; fails_ = 0;
         if (!plan(m, s)) { active_ = false; return status.empty() ? "Can't get there from here" : status; }
+        if (end_x_ == s.px && end_y_ == s.py && !face_after_) { active_ = false; return "Can't get any closer from here"; }
         return "";
     }
 
@@ -255,17 +256,15 @@ private:
         int s0 = st(start, s.elev, s.surfing ? 1 : 0);
         prev[s0] = -1; q.push_back(s0);
         bool goal_free = !(g[goal] & 0x0C00) && !occ[goal] && (g[goal] & 0x3FF) != 0x3FF;
-        int found = -1;
-        // stand-next-to target: any neighbour of the goal, then face it
-        auto finish = [&](int c) {
-            if (goal_free) return c == goal;
-            int cx = c % s.w, cy = c / s.w;
-            return std::abs(cx - gx_) + std::abs(cy - gy_) == 1;
-        };
+        // Search everything reachable, then go to the tapped tile, or if it can't be stood on (a person,
+        // a sign, a roof, a cliff top) to the reachable tile closest to it (fewest steps on a tie).
+        std::vector<int> dist(n * 32, -1); dist[s0] = 0;
+        int found = -1, best_d = 1 << 30, best_steps = 1 << 30;
         while (!q.empty()) {
             int u = q.front(); q.pop_front();
             int c = u / 32, e = (u / 2) & 15, sf = u & 1;
-            if (finish(c)) { found = u; break; }
+            {   int md = std::abs(c % s.w - gx_) + std::abs(c / s.w - gy_);
+                if (md < best_d || (md == best_d && dist[u] < best_steps)) { best_d = md; best_steps = dist[u]; found = u; } }
             int cx = c % s.w, cy = c / s.w;
             for (int d = 1; d <= 4; d++) {
                 int nx = cx + DXs[d], ny = cy + DYs[d];
@@ -289,7 +288,7 @@ private:
                 if (land < 0) continue;
                 int v = st(land, le, lsf);
                 if (prev[v] != -2) continue;
-                prev[v] = u; q.push_back(v);
+                prev[v] = u; dist[v] = dist[u] + 1; q.push_back(v);
             }
         }
         if (found < 0) { status = "Can't get there from here"; return false; }
@@ -298,7 +297,7 @@ private:
         std::reverse(plan_.begin(), plan_.end());
         end_x_ = plan_.back() % s.w; end_y_ = plan_.back() / s.w;
         face_after_ = 0;
-        if (!goal_free) {
+        if (best_d == 1 && !goal_free) { // next to the person/sign tapped: turn to it
             int ddx = gx_ - end_x_, ddy = gy_ - end_y_;
             face_after_ = ddx > 0 ? kRight : ddx < 0 ? kLeft : ddy > 0 ? kDown : kUp;
             face_dir_after_ = ddx > 0 ? DIR_E : ddx < 0 ? DIR_W : ddy > 0 ? DIR_S : DIR_N;
