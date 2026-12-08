@@ -957,39 +957,42 @@ void GBA::swi(uint32_t n) {
 
 // ---------------------------------------------------------------- cheats
 
-bool GBA::add_cheat_code(const std::string& code) {
-    auto hexv = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-    std::string a, v; bool colon = false;
-    for (char c : code) {
-        if (c == ':') { if (colon) return false; colon = true; continue; }
-        if (c == ' ' || c == '-' || c == '\t') { if (!colon && a.size() == 8) colon = true; continue; }
-        if (hexv(c) < 0) return false;
-        (colon ? v : a) += c;
+bool GBA::add_cheat_code(const std::string& code, std::string* err) {
+    CheatCompiler cc;
+    if (!cc.compile(code, (uint32_t)rom_.size())) { if (err) *err = cc.error; return false; }
+    for (auto& p : cc.patches) {
+        uint32_t off = p.addr & 0x1FFFFFF;
+        if (off + 1 >= rom_.size()) continue;
+        rom_undo_.push_back({off, (uint16_t)(rom_[off] | rom_[off + 1] << 8)});
+        rom_[off] = (uint8_t)p.value; rom_[off + 1] = (uint8_t)(p.value >> 8);
     }
-    if (a.size() != 8 || v.empty() || v.size() > 8) return false;
-    uint32_t addr = (uint32_t)strtoul(a.c_str(), nullptr, 16), val = (uint32_t)strtoul(v.c_str(), nullptr, 16);
-    bool raw = code.find(':') != std::string::npos;
-    if (!raw) { // CodeBreaker
-        int type = (int)(addr >> 28); addr &= 0x0FFFFFFF;
-        if (v.size() != 4) return false;
-        if (type == 0 || type == 1 || type == 9) return true; // master / enable codes: nothing to do here
-        if (type == 3) { cheats_.push_back({addr, val & 0xFF, 1}); return true; }
-        if (type == 8) { cheats_.push_back({addr & ~1u, val, 2}); return true; }
-        return false;
-    }
-    int size = v.size() <= 2 ? 1 : v.size() <= 4 ? 2 : 4;
-    cheats_.push_back({addr, val, size});
+    cheats_.insert(cheats_.end(), cc.ops.begin(), cc.ops.end());
     return true;
 }
 
+void GBA::clear_cheats() {
+    cheats_.clear();
+    for (auto it = rom_undo_.rbegin(); it != rom_undo_.rend(); ++it) { rom_[it->off] = (uint8_t)it->old; rom_[it->off + 1] = (uint8_t)(it->old >> 8); }
+    rom_undo_.clear();
+}
+
+uint32_t GBA::cheat_read(uint32_t a, int w) {
+    uint32_t v = 0;
+    for (int i = 0; i < w; i++) v |= (uint32_t)peek8(a + i) << (8 * i);
+    return v;
+}
+
+void GBA::cheat_write(uint32_t a, int w, uint32_t v) {
+    uint32_t r = a >> 24;
+    if (r < 0x02 || r > 0x07) return; // RAM, I/O and video memory only (ROM changes go through patch codes)
+    if (w == 1) write8(a, (uint8_t)v);
+    else if (w == 2) write16(a & ~1u, (uint16_t)v);
+    else write32(a & ~3u, v);
+}
+
 void GBA::apply_cheats() {
-    for (auto& c : cheats_) {
-        uint32_t r = c.addr >> 24;
-        if (r != 0x02 && r != 0x03 && r != 0x05 && r != 0x06 && r != 0x07) continue; // RAM only, never I/O or cartridge
-        if (c.size == 1) write8(c.addr, (uint8_t)c.val);
-        else if (c.size == 2) write16(c.addr & ~1u, (uint16_t)c.val);
-        else write32(c.addr & ~3u, c.val);
-    }
+    struct M { GBA* g; uint32_t read(uint32_t a, int w) { return g->cheat_read(a, w); } void write(uint32_t a, int w, uint32_t v) { g->cheat_write(a, w, v); } } m{this};
+    run_cheat_ops(cheats_, m);
 }
 
 // ---------------------------------------------------------------- main loop

@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kestrel - Gen 3 Pokémon editor</title>
 <style>
+.dexgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 10px; }
+.dex { display: flex; gap: 4px; align-items: center; font-size: 13px; white-space: nowrap; }
+.dex input { margin: 0 0 0 4px; }
   :root { --bg:#14161d; --panel:#1e2230; --line:#2f3548; --text:#e8eaf2; --dim:#9aa1b8; --acc:#5b8cff; --bad:#ff6b6b; --ok:#4cd17a; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.4 system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); -webkit-text-size-adjust:100%; }
@@ -46,7 +49,7 @@
 </head>
 <body>
 <header><h1>Pokémon editor</h1><span id="game" class="dim"></span><span style="flex:1"></span><button id="close">Back to game</button></header>
-<nav id="tabs"><button data-tab="party">Party</button><button data-tab="boxes">PC boxes</button><button data-tab="bag">Bag</button><button data-tab="trainer">Trainer</button><button data-tab="battle">Battle</button></nav>
+<nav id="tabs"><button data-tab="party">Party</button><button data-tab="boxes">PC boxes</button><button data-tab="bag">Bag</button><button data-tab="trainer">Trainer</button><button data-tab="dex">Pokédex</button><button data-tab="battle">Battle</button></nav>
 <main id="main"><p class="dim">Loading…</p></main>
 <div class="apply"><span id="status" class="dim">Edits change the battery save. Save in the game first: applying restarts the game from that save.</span><button id="apply" class="primary" disabled>Apply &amp; restart game</button></div>
 
@@ -97,7 +100,7 @@ async function init() {
   SPECIES = byName(D.species.map((s) => s.name)); MOVES = byName(D.moves.map((m) => m.name)); ITEMS = [[0, '(none)'], ...byName(D.items)];
   if (!S || !S.ok) { S = null; tab = 'battle'; NOSAVE = `${esc(S0why(sav))}. Save in the game to edit; battles with random teams work now.`; render(); return; }
   SPECIES = byName(D.species.map((s) => s.name)); MOVES = byName(D.moves.map((m) => m.name)); ITEMS = [[0, '(none)'], ...byName(D.items)];
-  const t = (location.hash || '').slice(1); if (['party', 'boxes', 'bag', 'trainer', 'battle'].includes(t)) tab = t;
+  const t = (location.hash || '').slice(1); if (['party', 'boxes', 'bag', 'trainer', 'dex', 'battle'].includes(t)) tab = t;
   render();
 }
 function monCard(m, where) {
@@ -135,7 +138,27 @@ function render() {
       <div class="row"><label class="f">Money <input id="t-money" type="number" min="0" max="999999" value="${T.money}" style="width:110px"></label><label class="f">Game Corner coins <input id="t-coins" type="number" min="0" max="9999" value="${T.coins}"></label></div>
       <h3>Badges</h3>${gyms.map((g, i) => `<label class="row"><input type="checkbox" class="badge" data-i="${i}"${T.badges[i] ? ' checked' : ''}> ${esc(g[0])} <span class="dim">${esc(g[1])} · ${g[2]}</span></label>`).join('')}`;
   }
+  else if (tab === 'dex') {
+    const byDex = []; D.species.forEach((sp, i) => { if (sp.dex && !byDex[sp.dex]) byDex[sp.dex] = sp.name; });
+    let seen = 0, own = 0; for (let n = 1; n <= 386; n++) { const f = Gen3.dexGet(S, n); seen += f.seen; own += f.owned; }
+    h = `<p>Seen ${seen} · Owned ${own} <span class="dim">(national numbers; Hoenn has 202, Kanto 151)</span></p>
+      <div class="row"><button id="dx-seen">All seen</button><button id="dx-own">All 386 owned</button><button id="dx-clear">Clear all</button></div>
+      <div class="dexgrid">`;
+    for (let n = 1; n <= 386; n++) { const f = Gen3.dexGet(S, n); h += `<label class="dex"><span class="dim">${String(n).padStart(3, '0')}</span> ${esc(byDex[n] || '?')} <input type="checkbox" class="dxs" data-n="${n}"${f.seen ? ' checked' : ''} title="seen">👁 <input type="checkbox" class="dxo" data-n="${n}"${f.owned ? ' checked' : ''} title="owned">●</label>`; }
+    h += '</div><p class="dim">👁 = seen, ● = owned (caught). Owned also marks seen. National Pokédex mode itself is not changed.</p>';
+  }
   M.innerHTML = h;
+  if (tab === 'dex') {
+    const all = (seen, own) => { for (let n = 1; n <= 386; n++) Gen3.dexSet(S, n, seen, own === null ? Gen3.dexGet(S, n).owned : own); mark(); render(); };
+    $('#dx-seen').onclick = () => all(true, null);
+    $('#dx-own').onclick = () => all(true, true);
+    $('#dx-clear').onclick = () => all(false, false);
+    M.querySelectorAll('.dxs,.dxo').forEach((c) => c.onchange = () => {
+      const n = +c.dataset.n, f = Gen3.dexGet(S, n);
+      if (c.classList.contains('dxs')) Gen3.dexSet(S, n, c.checked, c.checked ? f.owned : false); else Gen3.dexSet(S, n, c.checked || f.seen, c.checked);
+      mark(); render();
+    });
+  }
   M.querySelectorAll('.mon').forEach((b) => b.onclick = () => openMon(b.dataset.w));
   if (tab === 'boxes') { $('#bsel').onchange = (e) => { box = +e.target.value; render(); }; $('#bprev').onclick = () => { box = (box + 13) % 14; render(); }; $('#bnext').onclick = () => { box = (box + 1) % 14; render(); }; }
   if (tab === 'bag') M.querySelectorAll('table').forEach((t) => t.oninput = () => {
