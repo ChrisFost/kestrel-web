@@ -46,10 +46,12 @@ public:
         if (!free_to_walk(m)) return "Close the menu or text first";
         Snap s; if (!snap(m, s)) return "Not on the map right now";
         int pxs, pys; player_screen(m, s, pxs, pys);
-        int dx = floordiv(sx - pxs, 16), dy = floordiv(sy - pys, 16);
-        if (dx == 0 && dy == 0) return "That's where you are";
-        gx_ = s.px + dx; gy_ = s.py + dy; layout_ = s.layout;
-        active_ = true; status.clear(); stuck_ = 0; last_x_ = -1; last_y_ = -1; plan_.clear(); face_ = 0; face_frames_ = 0; fails_ = 0;
+        // Mid-step the player is drawn between two cells: work in map pixels. The camera follows the
+        // player and its scroll (gTotalCameraPixelOffset) is a multiple of 16 whenever he stands still.
+        int wx, wy; drawn_world(m, s, wx, wy);
+        gx_ = floordiv(wx + sx - pxs, 16); gy_ = floordiv(wy + sy - pys, 16); layout_ = s.layout;
+        if (gx_ == s.px && gy_ == s.py && s.px == s.qx && s.py == s.qy) return "That's where you are";
+        active_ = true; status.clear(); stuck_ = 0; settle_ = 0; overshoot_ = 0; was_at_end_ = false; last_x_ = -1; last_y_ = -1; plan_.clear(); face_ = 0; face_frames_ = 0; fails_ = 0;
         if (!plan(m, s)) { active_ = false; return status.empty() ? "Can't get there from here" : status; }
         return "";
     }
@@ -60,7 +62,7 @@ public:
         if (!free_to_walk(m)) { cancel("Stopped for a menu, text or battle"); return 0; }
         Snap s;
         if (!snap(m, s) || s.layout != layout_) { cancel(""); return 0; } // walked through a door / onto the next map
-        { int pxs, pys; player_screen(m, s, pxs, pys); target_x = pxs + (gx_ - s.px) * 16; target_y = pys + (gy_ - s.py) * 16; }
+        { int pxs, pys, wx, wy; player_screen(m, s, pxs, pys); drawn_world(m, s, wx, wy); target_x = pxs + gx_ * 16 - wx; target_y = pys + gy_ * 16 - wy; }
         if (face_) { // standing next to the thing tapped: turn to it
             if (++face_frames_ > 3 || s.facing == face_dir_) { active_ = false; status.clear(); return 0; }
             return face_;
@@ -71,9 +73,14 @@ public:
             if (++fails_ > 2 || !plan(m, s)) { cancel("Blocked"); return 0; }
         }
         if (s.px == end_x_ && s.py == end_y_) {
+            // release, then wait until the player has really stopped there (a fast bike keeps rolling)
+            was_at_end_ = true;
+            if (++settle_ < 8) return 0;
             if (face_after_) { face_ = face_after_; face_dir_ = face_dir_after_; face_frames_ = 0; return face_; }
             active_ = false; status.clear(); return 0;
         }
+        settle_ = 0;
+        if (was_at_end_) { was_at_end_ = false; if (++overshoot_ > 3) { cancel("Overshot the spot"); return 0; } }
         if (plan_.size() < 2) { cancel("Blocked"); return 0; }
         int nx = plan_[1] % W_, ny = plan_[1] / W_;
         int ddx = (nx > s.px) - (nx < s.px), ddy = (ny > s.py) - (ny < s.py);
@@ -95,16 +102,16 @@ public:
 private:
     struct Addr {
         char code[5];
-        uint32_t objs, avatar, vmap, header, main, lock, sprites;
+        uint32_t objs, avatar, vmap, header, main, lock, sprites, camy, camx;
         int in_battle_off; bool frlg;
     };
     // US releases (all revisions share these RAM addresses). From pret pokeruby/pokefirered/pokeemerald symbols.
     static constexpr Addr kAddrs[5] = {
-        {"BPEE", 0x02037350, 0x02037590, 0x03005DC0, 0x02037318, 0x030022C0, 0x03000F2C, 0x02020630, 0x439, false},
-        {"BPRE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x439, true},
-        {"BPGE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x439, true},
-        {"AXVE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x43D, false},
-        {"AXPE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x43D, false},
+        {"BPEE", 0x02037350, 0x02037590, 0x03005DC0, 0x02037318, 0x030022C0, 0x03000F2C, 0x02020630, 0x03005DE8, 0x03005DEC, 0x439, false},
+        {"BPRE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x03005068, 0x0300506C, 0x439, true},
+        {"BPGE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x03005068, 0x0300506C, 0x439, true},
+        {"AXVE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x03004898, 0x0300489C, 0x43D, false},
+        {"AXPE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x03004898, 0x0300489C, 0x43D, false},
     };
     enum { DIR_S = 1, DIR_N = 2, DIR_W = 3, DIR_E = 4 };
     static constexpr int kOff = 7; // MAP_OFFSET: the grid has a 7-cell border around the map
@@ -112,7 +119,7 @@ private:
     struct Snap {
         uint32_t layout = 0, grid = 0;
         int w = 0, h = 0, mw = 0, mh = 0; // grid size (with border) and map size
-        int px = 0, py = 0, elev = 0, facing = 0, sprite = 0;
+        int px = 0, py = 0, qx = 0, qy = 0, elev = 0, facing = 0, sprite = 0;
         bool surfing = false;
         bool conn[5] = {false, false, false, false, false}; // by direction 1 S, 2 N, 3 W, 4 E
     };
@@ -121,7 +128,7 @@ private:
     bool ok_ = false, active_ = false;
     int gx_ = 0, gy_ = 0, W_ = 0, end_x_ = -1, end_y_ = -1;
     uint32_t layout_ = 0;
-    int last_x_ = -1, last_y_ = -1, stuck_ = 0, fails_ = 0;
+    int last_x_ = -1, last_y_ = -1, stuck_ = 0, fails_ = 0, settle_ = 0, overshoot_ = 0; bool was_at_end_ = false;
     uint16_t face_ = 0, face_after_ = 0; int face_dir_ = 0, face_dir_after_ = 0, face_frames_ = 0;
     std::vector<int> plan_;
 
@@ -148,6 +155,7 @@ private:
         uint32_t o = A.objs + id * 0x24;
         if (!(m.peek8(o) & 1)) return false;
         s.px = (int16_t)r16(m, o + 0x10); s.py = (int16_t)r16(m, o + 0x12);
+        s.qx = (int16_t)r16(m, o + 0x14); s.qy = (int16_t)r16(m, o + 0x16);
         s.elev = m.peek8(o + 0x0B) & 15;
         s.facing = m.peek8(o + 0x18) & 15;
         s.sprite = m.peek8(o + 4);
@@ -160,6 +168,12 @@ private:
         return s.px >= 0 && s.py >= 0 && s.px < s.w && s.py < s.h;
     }
 
+    // where the player is drawn, in map pixels (top-left of a 16 px cell); exact mid-step too
+    template <class M> void drawn_world(M& m, const Snap& s, int& x, int& y) const {
+        int fx = (-(int)r16(m, A.camx)) & 15, fy = (-(int)r16(m, A.camy)) & 15;
+        int bx = fx && s.qx != s.px ? std::min(s.qx, s.px) : s.px, by = fy && s.qy != s.py ? std::min(s.qy, s.py) : s.py;
+        x = bx * 16 + (bx == s.px && s.qx == s.px ? 0 : fx); y = by * 16 + (by == s.py && s.qy == s.py ? 0 : fy);
+    }
     // top-left pixel of the player's cell on screen: from the player's sprite in OAM when it looks sane
     // (exact even mid-step), else the camera's fixed spot: column 7, row 4.5 (feet at y 88; checked on a
     // real Emerald: player cell x 112..127, y 72..87).
