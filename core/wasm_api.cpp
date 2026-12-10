@@ -117,7 +117,7 @@ EMSCRIPTEN_KEEPALIVE void k_np_frame(int k0, int k1) {
     gba::GBA* p0 = g_np_cable.port[0]; gba::GBA* p1 = g_np_cable.port[1];
     p0->set_keys((uint16_t)k0); p1->set_keys((uint16_t)k1);
     bool d0 = false, d1 = false;
-    for (int guard = 0; !(d0 && d1) && guard < 20000; guard++) { if (!d0) d0 = p0->run_cycles(128); if (!d1) d1 = p1->run_cycles(128); }
+    (void)d0; (void)d1; g_np_cable.run_frame();
     g_np_peer->samples().clear();
 }
 EMSCRIPTEN_KEEPALIVE uint32_t k_np_hash() { return g_np_peer ? (g_np_cable.port[0]->sync_hash() * 31u) ^ g_np_cable.port[1]->sync_hash() : 0; }
