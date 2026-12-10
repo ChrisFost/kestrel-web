@@ -388,6 +388,7 @@ void GBA::sio_start() {
         // 115200 baud (the speed link games use): start + 16 data + stop bits per player, plus a little gap
         static const int kBitCycles[4] = {1747, 437, 291, 146};
         int cyc = kBitCycles[cnt & 3] * 18 * cable_->players() + 64;
+        if (dbg_irqlog) fprintf(stderr, "  XFER %04X %04X line=%d\n", w[0], w[1], line_);
         for (auto* p : cable_->port) if (p) p->link_receive(w, cyc);
         return;
     }
@@ -743,6 +744,8 @@ static uint32_t bios_arctan2(int32_t x, int32_t y) {
 static int16_t sin_fx(int angle8) { return (int16_t)lround(std::sin(angle8 * 2 * M_PI / 256.0) * 16384.0); }
 static int16_t cos_fx(int angle8) { return (int16_t)lround(std::cos(angle8 * 2 * M_PI / 256.0) * 16384.0); }
 
+static constexpr uint32_t kSwiSlice = 256; // units per CpuSet/CpuFastSet slice (~1000 cycles)
+
 void GBA::swi(uint32_t n) {
     if (real_bios_) {
         uint32_t next = cur_pc() + (thumb() ? 2 : 4);
@@ -813,26 +816,40 @@ void GBA::swi(uint32_t n) {
     case 0x09: { int32_t a, b; r_[0] = (uint32_t)bios_arctan((int32_t)r_[0], &a, &b); r_[1] = (uint32_t)a; r_[3] = (uint32_t)b; break; }
     case 0x0A: r_[0] = bios_arctan2((int32_t)r_[0], (int32_t)r_[1]) & 0xFFFF; r_[3] = 0x170; break;
     case 0x0B: { // CpuSet
+        // The real BIOS runs CpuSet/CpuFastSet with the caller's IRQ setting, so a big copy can be interrupted
+        // (link games need their serial/timer IRQs on time). We copy in slices and re-run the SWI for the rest
+        // with r0-r2 advanced; the BIOS leaves r0-r3 undefined anyway.
         uint32_t src = r_[0], dst = r_[1], c = r_[2];
         uint32_t cnt = c & 0x1FFFFF; bool fill = c & (1 << 24), w32 = c & (1 << 26);
         if ((src >> 24) == 0) break;
+        uint32_t now = std::min<uint32_t>(cnt, kSwiSlice);
         if (w32) {
             src &= ~3u; dst &= ~3u; uint32_t v = read32(src);
-            for (uint32_t i = 0; i < cnt; i++) { if (!fill) v = read32(src + i * 4); write32(dst + i * 4, v); }
+            for (uint32_t i = 0; i < now; i++) { if (!fill) v = read32(src + i * 4); write32(dst + i * 4, v); }
         } else {
             src &= ~1u; dst &= ~1u; uint16_t v = read16(src);
-            for (uint32_t i = 0; i < cnt; i++) { if (!fill) v = read16(src + i * 2); write16(dst + i * 2, v); }
+            for (uint32_t i = 0; i < now; i++) { if (!fill) v = read16(src + i * 2); write16(dst + i * 2, v); }
         }
-        cycles_ += cnt * 4;
+        cycles_ += now * 4;
+        if (now < cnt) {
+            uint32_t step = w32 ? 4 : 2;
+            r_[0] = fill ? src : src + now * step; r_[1] = dst + now * step; r_[2] = (c & ~0x1FFFFFu) | (cnt - now);
+            branch_to(cur_pc());
+        }
         break;
     }
-    case 0x0C: { // CpuFastSet
+    case 0x0C: { // CpuFastSet (sliced like CpuSet)
         uint32_t src = r_[0] & ~3u, dst = r_[1] & ~3u, c = r_[2];
         uint32_t cnt = ((c & 0x1FFFFF) + 7) & ~7u; bool fill = c & (1 << 24);
         if ((src >> 24) == 0) break;
+        uint32_t now = std::min<uint32_t>(cnt, kSwiSlice);
         uint32_t v = read32(src);
-        for (uint32_t i = 0; i < cnt; i++) { if (!fill) v = read32(src + i * 4); write32(dst + i * 4, v); }
-        cycles_ += cnt * 2;
+        for (uint32_t i = 0; i < now; i++) { if (!fill) v = read32(src + i * 4); write32(dst + i * 4, v); }
+        cycles_ += now * 2;
+        if (now < cnt) {
+            r_[0] = fill ? src : src + now * 4; r_[1] = dst + now * 4; r_[2] = (c & ~0x1FFFFFu) | (cnt - now);
+            branch_to(cur_pc());
+        }
         break;
     }
     case 0x0D: r_[0] = 0xBAAE187F; break; // GetBiosChecksum
@@ -939,7 +956,9 @@ void GBA::swi(uint32_t n) {
         }
         if (vram) { if (out.size() & 1) out.push_back(0); for (size_t i = 0; i < out.size(); i += 2) write16(d + i, out[i] | out[i + 1] << 8); }
         else for (size_t i = 0; i < out.size(); i++) write8(d + i, out[i]);
-        cycles_ += (int)out.size() * 2;
+        // The real BIOS decompresses with IRQs enabled; ours is one atomic step, so its cost is capped to keep
+        // interrupts (and linked GBAs, whose clocks run in step) on time. Being quicker than the BIOS is harmless.
+        cycles_ += std::min((int)out.size() * 2, (int)kSwiSlice * 4);
         break;
     }
     case 0x19: set_io16(0x88, (io16(0x88) & ~0x3FF) | (r_[0] ? 0x200 : 0)); break; // SoundBias

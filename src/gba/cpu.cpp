@@ -139,6 +139,7 @@ void GBA::check_irq() {
     if (ime_ & 1 && (ie_ & if_ & 0x3FFF) && !(cpsr_ & FI)) {
         // r15 holds instr+8 (ARM) / instr+4 (Thumb) of the NEXT instruction to execute; LR = next + 4
         uint32_t next = r_[15] - (thumb() ? 4 : 8);
+        if (dbg_irqlog) fprintf(stderr, "  [%d] IRQ ie&if=%04X line=%d cyc=%d pc=%08X\n", link_id_, ie_ & if_, line_, line_cycle_, next);
         exception(0x18, MODE_IRQ, next + 4);
         // jump into our pipeline convention
         r_[15] += 8;

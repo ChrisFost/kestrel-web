@@ -22,6 +22,9 @@ class GBA;
 struct LinkCable {
     GBA* port[4] = {};
     int players() const { int n = 0; for (auto* p : port) if (p) n++; return n; }
+    // one video frame of every plugged-in GBA, keeping their clocks within a few hundred cycles of each other
+    // (always runs whichever is furthest behind). Both sides of a netplay link run this, so it must stay deterministic.
+    void run_frame();
 };
 
 class GBA {
@@ -76,6 +79,7 @@ public:
     // debug
     uint32_t reg(int i) const { return r_[i]; }
     uint64_t total_cycles = 0;
+    int dbg_irqlog = 0;  // debug: log IRQs + link transfers to stderr
     uint8_t peek8(uint32_t a) { return read8(a); }
 
 private:
@@ -249,5 +253,16 @@ private:
     double acc_l_ = 0, acc_r_ = 0; int acc_n_ = 0; double hp_l_ = 0, hp_r_ = 0;
     std::vector<int16_t> audio_out_;
 };
+
+inline void LinkCable::run_frame() {
+    GBA* g[4]; uint64_t start[4]; bool done[4]; int n = 0;
+    for (auto* p : port) if (p) { g[n] = p; start[n] = p->total_cycles; done[n] = false; n++; }
+    for (int guard = 0; guard < 40000; guard++) {
+        int pick = -1; uint64_t best = 0;
+        for (int i = 0; i < n; i++) if (!done[i]) { uint64_t e = g[i]->total_cycles - start[i]; if (pick < 0 || e < best) { pick = i; best = e; } }
+        if (pick < 0) break;
+        if (g[pick]->run_cycles(64)) done[pick] = true;
+    }
+}
 
 } // namespace gba
