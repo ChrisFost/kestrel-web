@@ -131,7 +131,17 @@ struct Assist::Impl {
     std::vector<std::pair<int, int>> path;
     // tap to walk
     struct Walk { int gx = 0, gy = 0, map = -1, last_x = -1, last_y = -1, stuck = 0, fails = 0, end_x = -1, end_y = -1;
-                  int face = 0, face_dir = -1, face_frames = 0, paused = 0; bool facing = false; std::vector<int> plan; } wk;
+                  int face = 0, face_dir = -1, face_frames = 0, paused = 0; bool facing = false; std::vector<int> plan;
+                  int act = 0, ax = -1, ay = -1; } wk;
+    // "tap again" offer and the button macros that carry it (or a menu pick) out
+    struct Pend { int act = 0, dir = 0, map = -1, px = -1, py = -1, n = 0; int cx[3] = {0, 0, 0}, cy[3] = {0, 0, 0}; } pend;
+    struct Mac {
+        int mode = 0, frame = 0, key = 0, left = 0, presses = 0, calm = 0, wait = 0, act = 0, dir = 0, map = -1;
+        // menu script: steps of {kind, arg}: 1 press Start, 2 pick row with word, 3 pick row number
+        std::vector<std::pair<int, std::string>> steps; size_t step = 0; int sphase = 0;
+        // ▶ cursor loop
+        int tx = 0, ty = 0, cphase = 0, cframes = 0, ckey = 0, lrow = 0, lcol = 0, cpress = 0; bool vdone = false, hdone = false, back = false;
+    } mac;
     mutable std::vector<std::vector<int>> trail; // intermediate cells of slides / jumps (last bfs)
     // panels snapshot strings
     Panel battle, party, route, dex, card;
@@ -1207,6 +1217,7 @@ namespace gen1 {
 namespace {
 const uint16_t kwWalkCounter = 0xCFC5, kwJoyIgnore = 0xCD6B, kwStatusFlags5 = 0xD730, kwPlayerFacing = 0xC109;
 const uint8_t kBtnRight = 0x01, kBtnLeft = 0x02, kBtnUp = 0x04, kBtnDown = 0x08; // gb::Btn* d-pad bits
+const int kDX4[4] = {0, 0, -1, 1}, kDY4[4] = {1, -1, 0, 0};
 bool text_or_menu(gb::GameBoy& g) {
     for (int i = 0; i < 360; i++) { uint8_t t = g.peek(kwTileMap + i); if (t >= 0x79 && t <= 0x7E) return true; }
     return false;
@@ -1235,15 +1246,211 @@ std::string Assist::walk_to(gb::GameBoy& g, int sx, int sy) {
     if (!walk_cam(g, camx, camy)) return "Wait for the step to finish";
     int gx = (camx + sx) >> 4, gy = (camy + sy) >> 4;
     if ((camx + sx) < 0) gx = -1; if ((camy + sy) < 0) gy = -1;
-    if (!D.grid.in(gx, gy)) return "That's off the map";
-    if (gx == g.peek(kwXCoord) && gy == g.peek(kwYCoord)) return "That's where you are";
+    int px = g.peek(kwXCoord), py = g.peek(kwYCoord);
+    bool still = g.peek(kwWalkCounter) == 0;
+    // second tap: do what the hint offered
+    if (D.pend.act && still && D.pend.map == map && D.pend.px == px && D.pend.py == py)
+        for (int i = 0; i < D.pend.n; i++) if (D.pend.cx[i] == gx && D.pend.cy[i] == gy) return run_pending(g);
+    D.pend = Impl::Pend();
+    if (!D.grid.in(gx, gy)) { // just past the edge, next to an exit mat: that mat
+        int cx = std::max(0, std::min(D.grid.w - 1, gx)), cy = std::max(0, std::min(D.grid.h - 1, gy));
+        if (std::abs(cx - gx) + std::abs(cy - gy) == 1 && D.grid.warp_at[D.grid.idx(cx, cy)] >= 0) { gx = cx; gy = cy; }
+        else return "That's off the map";
+    }
     D.wk = Impl::Walk(); D.wk.gx = gx; D.wk.gy = gy; D.wk.map = map;
     walk_status.clear();
-    walk_on_ = true;
+    if (gx == px && gy == py) { if (offer(g)) return walk_status; return "That's where you are"; }
+    walk_on_ = true; D.mac.mode = 0;
     if (!walk_plan(g)) { walk_on_ = false; return walk_status; }
-    if (D.wk.end_x == g.peek(kwXCoord) && D.wk.end_y == g.peek(kwYCoord) && !D.wk.face) { walk_on_ = false; return "Can't get any closer from here"; }
-    D.wk.last_x = g.peek(kwXCoord); D.wk.last_y = g.peek(kwYCoord);
+    if (D.wk.end_x == px && D.wk.end_y == py && !D.wk.face) { walk_on_ = false; if (offer(g)) return walk_status; return "Can't get any closer from here"; }
+    D.wk.last_x = px; D.wk.last_y = py;
     return "";
+}
+
+namespace {
+const uint8_t kBtnA = 16, kBtnB = 32, kBtnStart = 128;
+const uint8_t kMoveCut = 0x0F, kMoveSurf = 0x39;
+int dir_key(int d) { return d == 0 ? kBtnDown : d == 1 ? kBtnUp : d == 2 ? kBtnLeft : d == 3 ? kBtnRight : 0; } // 0 S 1 N 2 W 3 E
+int face_of(int d) { return d == 0 ? 0 : d == 1 ? 4 : d == 2 ? 8 : 0xC; }
+const int kDX[4] = {0, 0, -1, 1}, kDY[4] = {1, -1, 0, 0};
+enum { A_NONE, A_EXIT, A_CUT, A_STRENGTH, A_SURF, A_TALK };
+const char* verb1(int a) {
+    switch (a) { case A_EXIT: return "Tap again to leave"; case A_CUT: return "Tap again to use Cut"; case A_STRENGTH: return "Tap again to use Strength";
+    case A_SURF: return "Tap again to Surf"; case A_TALK: return "Tap again to talk"; }
+    return "";
+}
+bool find_cursor(gb::GameBoy& g, int& col, int& row) {
+    for (int i = 0; i < 360; i++) if (g.peek(kwTileMap + i) == 0xED) { col = i % 20; row = i / 20; return true; }
+    return false;
+}
+// a Gen 1 word in the tile map right of column c0: returns its row or -1
+int find_word(gb::GameBoy& g, const std::string& w, int c0) {
+    std::vector<uint8_t> t;
+    for (unsigned char ch : w) t.push_back(ch == 0xE9 ? 0xBA : ch == ' ' ? 0x7F : (uint8_t)(0x80 + (ch - 'A')));
+    for (int r = 0; r < 18; r++) for (int c = std::max(0, c0); c + (int)t.size() <= 20; c++) {
+        bool ok = true;
+        for (size_t k = 0; k < t.size() && ok; k++) ok = g.peek(kwTileMap + r * 20 + c + k) == t[k];
+        if (!ok) continue;
+        int after = c + (int)t.size() < 20 ? g.peek(kwTileMap + r * 20 + c + t.size()) : 0x7F;
+        if (after == 0x7F || (after >= 0x79 && after <= 0x7E)) return r;
+    }
+    return -1;
+}
+int party_with_move(gb::GameBoy& g, int move) {
+    int pc = std::min<int>(6, g.peek(kwPartyCount));
+    for (int i = 0; i < pc; i++) for (int k = 0; k < 4; k++) if (g.peek(kwPartyMons + i * 0x2C + 8 + k) == move) return i;
+    return -1;
+}
+} // namespace
+
+// After a walk or a tap on the player: if there's something to do here, remember it and say so.
+bool Assist::offer(gb::GameBoy& g) {
+    Impl& D = *d_; auto& W = D.wk;
+    D.pend = Impl::Pend();
+    int x = g.peek(kwXCoord), y = g.peek(kwYCoord), map = g.peek(kwCurMap);
+    if (!D.grid.in(x, y)) return false;
+    int act = W.act, dir = 0, tx = W.ax, ty = W.ay;
+    if (act) {
+        int ddx = tx - x, ddy = ty - y, md = std::abs(ddx) + std::abs(ddy);
+        dir = ddx > 0 ? 3 : ddx < 0 ? 2 : ddy > 0 ? 0 : 1;
+        if (!(md == 1 || (md == 2 && act == A_TALK && (ddx == 0 || ddy == 0)))) act = 0;
+    }
+    if (!act && D.grid.warp_at[D.grid.idx(x, y)] >= 0) {
+        act = A_EXIT;
+        dir = y == D.grid.h - 1 ? 0 : x == 0 ? 2 : x == D.grid.w - 1 ? 3 : y == 0 ? 1 : 0;
+        tx = x + kDX[dir]; ty = y + kDY[dir];
+    }
+    if (!act) return false;
+    if (act == A_CUT && party_with_move(g, kMoveCut) < 0) { walk_status = "No Pokémon in your party knows Cut"; return false; }
+    if (act == A_SURF && party_with_move(g, kMoveSurf) < 0) { walk_status = "No Pokémon in your party knows Surf"; return false; }
+    auto& P = D.pend; P.act = act; P.dir = dir; P.map = map; P.px = x; P.py = y;
+    auto add = [&](int ax, int ay) { for (int i = 0; i < P.n; i++) if (P.cx[i] == ax && P.cy[i] == ay) return; if (P.n < 3) { P.cx[P.n] = ax; P.cy[P.n] = ay; P.n++; } };
+    add(W.gx, W.gy); add(tx, ty); add(x, y);
+    walk_status = verb1(act);
+    return true;
+}
+
+std::string Assist::run_pending(gb::GameBoy& g) {
+    Impl& D = *d_; Impl::Pend P = D.pend; D.pend = Impl::Pend();
+    auto& M = D.mac; M = Impl::Mac();
+    M.act = P.act; M.dir = P.dir; M.map = g.peek(kwCurMap);
+    walk_status.clear(); walk_on_ = true; walk_marker_x = walk_marker_y = -999;
+    bool facing_ok = g.peek(kwPlayerFacing) == face_of(P.dir);
+    switch (P.act) {
+    case A_EXIT: M.mode = 2; break;
+    case A_TALK: M.mode = 1; M.key = kBtnA; break;
+    case A_STRENGTH: M.mode = 3; break; // A (Kestrel Blue turns Strength on), text, then push
+    case A_CUT: case A_SURF: {
+        int i = party_with_move(g, P.act == A_CUT ? kMoveCut : kMoveSurf);
+        M.mode = 5;
+        M.steps = {{1, ""}, {2, "POK\xE9MON"}, {3, std::to_string(1 + 2 * i)}, {2, P.act == A_CUT ? "CUT" : "SURF"}};
+        break; }
+    }
+    if (!facing_ok && P.act != A_EXIT) { M.key = dir_key(P.dir); M.left = 2; M.wait = 8; } // turn first
+    return "";
+}
+
+// One tap: on the map walk (or do the offered action); in a menu or battle move the ▶ to the option
+// tapped and press A; in plain text press A.
+std::string Assist::tap(gb::GameBoy& g, int sx, int sy) {
+    if (!ok_) return "Tap to walk works in Pokémon Red/Blue based games";
+    Impl& D = *d_;
+    bool busy = battle_ || text_or_menu(g);
+    if (!busy) return walk_to(g, sx, sy);
+    if (g.peek(kwWalkCounter)) return "";
+    walk_status.clear(); walk_on_ = true; D.mac = Impl::Mac(); walk_marker_x = walk_marker_y = -999;
+    int c, r;
+    if (find_cursor(g, c, r)) { D.mac.mode = 6; D.mac.tx = sx / 8; D.mac.ty = sy / 8; }
+    else { D.mac.mode = 1; D.mac.key = kBtnA; }
+    return "";
+}
+
+// ▶ closed loop toward (M.tx, M.ty). Returns a key to hold, 0 = wait, sets done (1 reached, -1 failed).
+static uint8_t cursor_step(gb::GameBoy& g, Assist::Impl::Mac& M, int& done) {
+    done = 0;
+    int c, r;
+    if (M.cphase == 1) { if (++M.cframes <= 2) return (uint8_t)M.ckey; M.cphase = 2; M.cframes = 0; return 0; }
+    bool have = find_cursor(g, c, r);
+    if (M.cphase == 2) {
+        ++M.cframes;
+        bool moved = have && (c != M.lcol || r != M.lrow);
+        if (!moved && M.cframes < 16) return 0;
+        if (moved && M.cframes < 3) return 0;
+        M.cphase = 0;
+        bool vert = M.ckey == kBtnUp || M.ckey == kBtnDown;
+        if (M.back) { M.back = false; M.vdone = true; }
+        else if (!moved) { if (vert) M.vdone = true; else M.hdone = true; }
+        else if (vert) {
+            int od = M.ty - M.lrow, nd = M.ty - r;
+            if (nd == 0 || (od > 0) != (nd > 0)) M.vdone = true;
+            else if (std::abs(nd) > std::abs(od)) { M.back = true; M.ckey = M.ckey == kBtnUp ? kBtnDown : kBtnUp; M.cphase = 1; M.cframes = 1; M.lcol = c; M.lrow = r; return (uint8_t)M.ckey; } // wrapped: go back
+        }
+        return 0;
+    }
+    if (!have) { if (++M.cframes > 40) done = -1; return 0; }
+    M.cframes = 0;
+    uint8_t k = 0;
+    if (!M.vdone && r != M.ty) k = M.ty > r ? kBtnDown : kBtnUp;
+    else { M.vdone = true; if (!M.hdone) { if (M.tx < c) k = kBtnLeft; else if (M.tx > c + 5) k = kBtnRight; else M.hdone = true; } }
+    if (!k) { done = 1; return 0; }
+    if (++M.cpress > 24) { done = -1; return 0; }
+    M.ckey = k; M.cphase = 1; M.cframes = 1; M.lcol = c; M.lrow = r;
+    return k;
+}
+
+uint8_t Assist::mac_buttons(gb::GameBoy& g) {
+    Impl& D = *d_; auto& M = D.mac;
+    M.frame++;
+    if (M.left > 0) { M.left--; return (uint8_t)M.key; }
+    if (M.wait > 0) { M.wait--; if (M.wait == 0) M.key = 0; return 0; }
+    auto finish = [&](const char* why) { walk_on_ = false; walk_status = why; M.mode = 0; };
+    switch (M.mode) {
+    case 1: // press one key
+        if (M.presses++ == 0) { M.left = 3; return (uint8_t)M.key; }
+        finish(""); return 0;
+    case 2: // hold toward the exit until the map changes
+        if (g.peek(kwCurMap) != M.map) { finish(""); return 0; }
+        if (M.frame > 60) { finish("Can't leave this way"); return 0; }
+        return (uint8_t)dir_key(M.dir);
+    case 3: case 4: { // A, A through the text; then (Strength) push
+        bool busy = text_or_menu(g) || g.peek(kwJoyIgnore);
+        if (M.presses == 0) { M.presses = 1; M.key = kBtnA; M.left = 3; M.calm = 0; M.wait = 0; return kBtnA; }
+        if (M.mode == 4) { // pushing
+            if (++M.calm > 24) { finish(""); D.wk.act = A_STRENGTH; D.wk.ax = g.peek(kwXCoord) + kDX[M.dir]; D.wk.ay = g.peek(kwYCoord) + kDY[M.dir]; D.wk.gx = D.wk.ax; D.wk.gy = D.wk.ay; if (D.grid.in(D.wk.ax, D.wk.ay) && D.grid.block[D.grid.idx(D.wk.ax, D.wk.ay)] == 5 && offer(g)) walk_status = "Tap again to push"; return 0; }
+            return (uint8_t)dir_key(M.dir);
+        }
+        if (!busy) { if (++M.calm > 20) { if (M.act == A_STRENGTH) { M.mode = 4; M.calm = 0; } else finish(""); } return 0; }
+        M.calm = 0;
+        if (++M.presses > 10) { finish(""); return 0; }
+        M.key = kBtnA; M.left = 2; M.wait = 24; return kBtnA;
+    }
+    case 5: { // menu script
+        if (M.step >= M.steps.size()) { // wait for the menus to close and the move to play
+            if (!text_or_menu(g) && !g.peek(kwJoyIgnore)) { if (++M.calm > 30) finish(""); } else { M.calm = 0; if (M.frame > 900) finish(""); }
+            return 0;
+        }
+        auto& st = M.steps[M.step];
+        if (st.first == 1) { M.step++; M.key = kBtnStart; M.left = 3; M.sphase = 0; M.calm = 0; return kBtnStart; }
+        if (M.sphase == 0) { // wait for the menu (▶ and the word) to show
+            int c, r;
+            bool ready = find_cursor(g, c, r) && (st.first == 3 || find_word(g, st.second, c + 1) >= 0);
+            if (!ready) { if (++M.calm > 120) { finish("Couldn't open the menu"); M.mode = 0; } return 0; }
+            if (++M.sphase, true) { M.tx = c + 1; M.ty = st.first == 3 ? std::atoi(st.second.c_str()) : find_word(g, st.second, c + 1); M.cphase = 0; M.cframes = 0; M.cpress = 0; M.vdone = M.hdone = false; M.back = false; M.hdone = true; }
+            return 0;
+        }
+        int done; uint8_t k = cursor_step(g, M, done);
+        if (done < 0) { finish("Couldn't use the move from the menu"); return 0; }
+        if (done > 0) { M.step++; M.sphase = 0; M.calm = 0; M.key = kBtnA; M.left = 3; M.wait = 6; return kBtnA; }
+        return k;
+    }
+    case 6: { // tap in a menu: ▶ to the tapped option, then A
+        int done; uint8_t k = cursor_step(g, M, done);
+        if (done < 0) { finish(""); return 0; }
+        if (done > 0) { M.mode = 1; M.key = kBtnA; M.presses = 0; return 0; }
+        return k;
+    }
+    }
+    finish(""); return 0;
 }
 
 bool Assist::walk_plan(gb::GameBoy& g) {
@@ -1268,8 +1475,29 @@ bool Assist::walk_plan(gb::GameBoy& g) {
         int md = std::abs(i % G.w - W.gx) + std::abs(i / G.w - W.gy);
         if (md < best_d || (md == best_d && dist[i] < dist[end])) { best_d = md; end = i; }
     }
-    if (end >= 0 && best_d == 1 && !goal_free) { // next to the person/sign tapped: turn to it
-        int ddx = W.gx - end % G.w, ddy = W.gy - end / G.w; // facing values: down 0, up 4, left 8, right 0xC
+    W.act = 0; W.ax = W.ay = -1;
+    if (b == 2 && !r.water) { // water: the reachable shore spot next to the water closest to the tap
+        int bs = 1 << 30, bt = -1;
+        for (int i = 0; i < G.w * G.h; i++) {
+            if (dist[i] < 0 || G.warp_at[i] >= 0) continue;
+            for (int d = 0; d < 4; d++) {
+                int wx = i % G.w + kDX4[d], wy = i / G.w + kDY4[d];
+                if (!G.in(wx, wy) || G.block[G.idx(wx, wy)] != 2) continue;
+                int sc = (std::abs(wx - W.gx) + std::abs(wy - W.gy)) * 4096 + dist[i];
+                if (sc < bs) { bs = sc; end = i; bt = G.idx(wx, wy); }
+            }
+        }
+        if (bt >= 0) { W.act = A_SURF; W.ax = bt % G.w; W.ay = bt / G.w; best_d = 1; }
+    }
+    if (!W.act && b >= 3 && b <= 5) { W.act = b == 3 ? A_CUT : b == 5 ? A_STRENGTH : A_TALK; W.ax = W.gx; W.ay = W.gy; if (b != 4 && best_d != 1) W.act = 0; }
+    if (W.act == A_TALK && b == 4 && best_d == 2) { // across a counter
+        int ddx = W.gx - end % G.w, ddy = W.gy - end / G.w;
+        if (!(ddx == 0 || ddy == 0)) W.act = 0;
+        else { W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp; W.face_dir = ddx > 0 ? 0xC : ddx < 0 ? 8 : ddy > 0 ? 0 : 4; }
+    }
+    if (end >= 0 && best_d == 1 && (!goal_free || W.act)) { // next to the person/tree/water tapped: turn to it
+        int tx = W.act ? W.ax : W.gx, ty = W.act ? W.ay : W.gy;
+        int ddx = tx - end % G.w, ddy = ty - end / G.w; // facing values: down 0, up 4, left 8, right 0xC
         W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp;
         W.face_dir = ddx > 0 ? 0xC : ddx < 0 ? 8 : ddy > 0 ? 0 : 4;
     }
@@ -1285,7 +1513,8 @@ bool Assist::walk_plan(gb::GameBoy& g) {
 uint8_t Assist::walk_buttons(gb::GameBoy& g, uint8_t user) {
     if (!walk_on_) return user;
     Impl& D = *d_; auto& W = D.wk;
-    if (user) { walk_cancel("Stopped: you pressed a button"); return user; }
+    if (user) { walk_cancel("Stopped: you pressed a button"); D.mac.mode = 0; return user; }
+    if (D.mac.mode) return mac_buttons(g);
     if (g.peek(kwIsInBattle)) { walk_cancel("Stopped for a battle"); return 0; }
     int map = g.peek(kwCurMap);
     if (map != W.map) { walk_cancel(""); return 0; } // went through a door / onto the next route: done
@@ -1300,7 +1529,7 @@ uint8_t Assist::walk_buttons(gb::GameBoy& g, uint8_t user) {
     if (walk_cam(g, camx, camy)) { walk_marker_x = W.gx * 16 - camx; walk_marker_y = W.gy * 16 - camy; }
     int x = g.peek(kwXCoord), y = g.peek(kwYCoord);
     if (W.facing) {
-        if (++W.face_frames > 6 || (!moving && g.peek(kwPlayerFacing) == W.face_dir && W.face_frames > 1)) { walk_on_ = false; walk_status.clear(); return 0; }
+        if (++W.face_frames > 6 || (!moving && g.peek(kwPlayerFacing) == W.face_dir && W.face_frames > 1)) { walk_on_ = false; walk_status.clear(); offer(g); return 0; }
         return (uint8_t)W.face;
     }
     if (moving) { // input is only read when the step ends: hold the direction of the step after this one
@@ -1315,7 +1544,7 @@ uint8_t Assist::walk_buttons(gb::GameBoy& g, uint8_t user) {
     else if (++W.stuck > 40) { W.stuck = 0; if (++W.fails > 2 || !walk_plan(g)) { walk_cancel("Blocked"); return 0; } }
     if (x == W.end_x && y == W.end_y) {
         if (W.face) { W.facing = true; W.face_frames = 0; return (uint8_t)W.face; }
-        walk_on_ = false; walk_status.clear(); return 0;
+        walk_on_ = false; walk_status.clear(); offer(g); return 0;
     }
     // first plan step from where we are
     size_t k = 0; int here = D.grid.idx(x, y);
