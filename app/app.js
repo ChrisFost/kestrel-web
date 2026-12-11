@@ -335,7 +335,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v48 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v49 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1279,6 +1279,8 @@ const Library = {
     openSheet('#game-sheet');
   },
   async add(file) {
+    if (/aes_keys.*\.txt$/i.test(file.name)) { if (await P3.keysFrom(file)) toast('3DS keys saved on this phone. Now add the .3ds game.', 3500); return; }
+    if (/^(seeddb\.bin|shared_font\.bin)$/i.test(file.name)) { toast(file.name + ' is not needed: Kestrel only needs aes_keys.txt and the game', 3500); return; }
     if (/\.(3ds|cci|cxi)$/i.test(file.name) || (file.size > 64 << 20 && is3dsHeader(new Uint8Array(await file.slice(0, 0x200).arrayBuffer())))) return this.add3ds(file);
     if (/\.nds$/i.test(file.name) || (file.size > 64 << 20 && isNdsHeader(new Uint8Array(await file.slice(0, 0x200).arrayBuffer())))) return this.addNds(file);
     let name = file.name, buf = await file.arrayBuffer();
@@ -1319,12 +1321,11 @@ const Library = {
     const pc = String.fromCharCode(...head.subarray(0x1150, 0x1160)).replace(/\0.*$/, '');
     const g = existing || { id, name: niceName(file.name) || pc || '3DS game', system: '3ds', size: file.size, added: Date.now(), played: 0 };
     g.romKey = pc || g.name;
-    if (navigator.storage && navigator.storage.persist) await navigator.storage.persist();
-    const ok = await P3.copy(file, '3ds-' + id + '.bin', g.name);
-    g.opfs = ok ? '3ds-' + id + '.bin' : null; g.pick = !ok;
+    const r = await P3.copy(file, id, g.name);
+    if (!r.err) { g.store = r; g.pick = false; g.opfs = null; } else { g.store = null; g.pick = true; }
     await DB.put('games', g);
-    if (!ok) alert('This phone would not keep a copy of ' + g.name + ' in the app, so Kestrel will ask you to pick the game file from Files each time you start it.');
-    else toast('Added ' + g.name);
+    if (r.err) alert('Kestrel could not keep a copy of ' + g.name + ' on this phone yet. When you start it, Kestrel asks for the file and tries again.\n\n' + r.err);
+    else toast('Added ' + g.name + ' (kept in Kestrel)', 3000);
     this.render();
   },
   async addBytes(name, buf, display) {
@@ -1403,6 +1404,8 @@ const Setup = {
       try {
         if (/\.bps$/i.test(f.name)) { this.bps.push(new Uint8Array(await f.arrayBuffer())); continue; }
         if (/\.nds$/i.test(f.name)) { await Library.addNds(f); this.log('✓ Added ' + f.name); added++; continue; }
+        if (/aes_keys.*\.txt$/i.test(f.name)) { if (await P3.keysFrom(f)) this.log('✓ 3DS keys saved on this phone'); continue; }
+        if (/\.(3ds|cci|cxi)$/i.test(f.name)) { await Library.add3ds(f); this.log('✓ Added ' + f.name); added++; continue; }
         if (!/\.(gb|gbc|gba|sgb|zip)$/i.test(f.name) || f.size > 64 * 1024 * 1024) continue;
         let name = f.name, buf = await f.arrayBuffer();
         if (/\.zip$/i.test(name)) { try { const r = await unzipFirstRom(buf); name = r.name; buf = r.data; } catch { continue; } }
@@ -1633,37 +1636,105 @@ const TapWalk = {
 const P3 = {
   on: false, w: null, game: null, touch: 0, tx: 0, ty: 0, files: new Map(), fps: 0, lastFrame: 0, sentKeys: -1,
   worker() { if (!this.w) { this.w = new Worker('k3ds-worker.js'); this.w.onmessage = (e) => this.msg(e.data); } return this.w; },
-  // copy a picked game into the app's private storage; resolves true/false
-  copy(file, name, title) {
-    if (!navigator.storage || !navigator.storage.getDirectory) return Promise.resolve(false);
+  // A box with a real file button: iPhones only open the file picker from a direct tap, so the button is in the box.
+  askFile(text, label) {
     return new Promise((res) => {
+      const bg = document.createElement('div');
+      bg.style.cssText = 'position:fixed;inset:0;z-index:9998;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px';
+      bg.innerHTML = '<div style="background:#1c1f28;color:#e8eaf0;border-radius:14px;padding:18px;max-width:420px;font:16px system-ui;line-height:1.4"><p style="margin:0 0 14px"></p>' +
+        '<div style="display:flex;gap:10px;justify-content:flex-end"><button style="background:none;border:0;color:#9aa3b5;font-size:16px;padding:8px 12px">Cancel</button>' +
+        '<label style="background:#3a6fd8;color:#fff;border-radius:10px;padding:8px 14px;font-weight:700"><span></span><input type="file" hidden></label></div></div>';
+      bg.querySelector('p').textContent = text; bg.querySelector('label span').textContent = label;
+      const done = (f) => { bg.remove(); res(f); };
+      bg.querySelector('button').onclick = () => done(null);
+      bg.querySelector('input').onchange = (e) => done(e.target.files[0] || null);
+      document.body.appendChild(bg);
+    });
+  },
+  async keysFrom(file) {
+    const t = await file.text();
+    if (!/slot0x[0-9a-f]{2}key[xyn]\s*=/i.test(t)) { alert('That is not aes_keys.txt (it should have lines like slot0x25KeyX=...).'); return false; }
+    await setSetting('ctr-keys', t);
+    toast('3DS keys saved on this phone', 2500);
+    return true;
+  },
+  // Copy a picked game into the app's storage on this phone: the game partition only, in 256 MB pieces, into the
+  // app's private files (OPFS); if the phone refuses those, into IndexedDB. Resolves {kind, parts, partSize, size}
+  // or {err}.
+  copy(file, id, title) {
+    const opfs = () => new Promise((res) => {
+      if (!navigator.storage || !navigator.storage.getDirectory || window.K3_TEST_NOOPFS) { res({ err: 'no app file storage (OPFS) in this browser' }); return; }
       const w = new Worker('k3ds-worker.js');
       w.onmessage = (e) => {
         const m = e.data;
-        if (m.t === 'copy') toast('Copying ' + title + ' into Kestrel… ' + Math.round(m.done * 100 / m.size) + '%', 60000);
-        else if (m.t === 'copied') { w.terminate(); res(true); }
-        else if (m.t === 'error') { w.terminate(); console.warn('3DS copy failed', m.msg); res(false); }
+        if (m.t === 'copy') toast('Copying ' + title + ' into Kestrel… ' + Math.round(m.done * 100 / m.size) + '% (keep Kestrel open)', 60000);
+        else if (m.t === 'copied') { w.terminate(); res({ kind: 'opfs', parts: m.parts, partSize: m.partSize, size: m.size }); }
+        else if (m.t === 'copyfail') { w.terminate(); res({ err: m.msg + ' at ' + m.step + ', ' + Math.round(m.at / 1048576) + ' of ' + Math.round(m.size / 1048576) + ' MB' }); }
+        else if (m.t === 'error') { w.terminate(); res({ err: m.msg }); }
       };
-      w.postMessage({ t: 'copy', file, name });
+      w.onerror = (e) => { w.terminate(); res({ err: e.message || 'worker failed' }); };
+      w.postMessage({ t: 'copy', file, name: '3ds-' + id, part: window.K3_TEST_PART || 0 });
     });
+    const idb = async () => {
+      const head = new Uint8Array(await file.slice(0, 0x200).arrayBuffer()), dv = new DataView(head.buffer);
+      let start = 0, size = file.size;
+      if (head[0x100] === 0x4E && head[0x103] === 0x44) { const o = dv.getUint32(0x120, true) * 0x200, n = dv.getUint32(0x124, true) * 0x200; if (n > 0x4000 && o + n <= file.size) { start = o; size = n; } }
+      const PART = window.K3_TEST_PART || (256 << 20), parts = Math.ceil(size / PART);
+      try {
+        for (let i = 0; i < parts; i++) {
+          toast('Saving ' + title + ' in Kestrel… ' + Math.round(i * 100 / parts) + '% (keep Kestrel open)', 60000);
+          const blob = new Blob([await file.slice(start + i * PART, start + Math.min(size, (i + 1) * PART)).arrayBuffer()]);
+          await DB.put('roms', blob, id + ':' + i);
+        }
+      } catch (e) {
+        for (let i = 0; i < parts; i++) await DB.del('roms', id + ':' + i).catch(() => {});
+        return { err: (e && (e.name + ': ' + e.message)) || String(e) };
+      }
+      return { kind: 'idb', parts, partSize: PART, size };
+    };
+    return (async () => {
+      if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (_) { /* ignore */ } }
+      const a = await opfs();
+      if (!a.err) return a;
+      console.warn('3DS copy to app files failed:', a.err);
+      const b = await idb();
+      if (!b.err) return b;
+      let room = '';
+      try { const est = await navigator.storage.estimate(); room = ' Space Kestrel may use: ' + Math.round((est.quota - est.usage) / 1048576) + ' MB.'; } catch (_) { /* ignore */ }
+      return { err: 'App files: ' + a.err + '. Database: ' + b.err + '.' + room };
+    })();
   },
-  async gameFile(g) {
-    if (g.opfs) {
-      try { const root = await navigator.storage.getDirectory(); return await (await root.getFileHandle(g.opfs)).getFile(); }
-      catch (e) { /* gone: ask for the file */ }
+  // where the game's bytes come from this time: the stored pieces, or the file picked now (then copied if possible)
+  async gameSource(g) {
+    const st = g.store;
+    if (st && st.parts) {
+      try {
+        const parts = [];
+        if (st.kind === 'opfs') { const root = await navigator.storage.getDirectory(); for (let i = 0; i < st.parts; i++) parts.push(await (await root.getFileHandle('3ds-' + g.id + '.' + i)).getFile()); }
+        else for (let i = 0; i < st.parts; i++) { const b = await DB.get('roms', g.id + ':' + i); if (!b) throw new Error('missing piece ' + i); parts.push(b); }
+        return { parts, partSize: st.partSize, size: st.size };
+      } catch (e) { console.warn('stored 3DS game unreadable', e); }
     }
-    return new Promise((res) => {
-      const inp = document.createElement('input'); inp.type = 'file';
-      inp.onchange = () => res(inp.files[0] || null);
-      alert('Pick ' + g.name + ' (the .3ds file) to start it.');
-      inp.click();
-    });
+    if (g.opfs) {
+      try { const root = await navigator.storage.getDirectory(); return { file: await (await root.getFileHandle(g.opfs)).getFile() }; }
+      catch (e) { /* gone */ }
+    }
+    const f = await this.askFile('Pick ' + g.name + ' (the .3ds file). Kestrel will try to keep a copy so you only do this once.', 'Choose game file');
+    if (!f) return null;
+    const r = await this.copy(f, g.id, g.name);
+    if (!r.err) { g.store = r; g.pick = false; g.opfs = null; await DB.put('games', g); toast(g.name + ' is now kept in Kestrel', 3000); return this.gameSource(g); }
+    alert('Kestrel could not keep a copy of ' + g.name + ' on this phone, so this time it plays from the file you picked.\n\n' + r.err);
+    return { file: f };
   },
   async start(game) {
-    const keys = await setting('ctr-keys', '');
-    if (!keys) { alert('3DS games need your keys file (aes_keys.txt, from your own 3DS or from your 3DS emulator\'s sysdata folder). Add it in Settings first. It stays on this phone.'); return; }
-    const file = await this.gameFile(game);
-    if (!file) return;
+    let keys = await setting('ctr-keys', '');
+    if (!keys) {
+      const f = await this.askFile('3DS games need your keys file, aes_keys.txt (from your own 3DS, or from your 3DS emulator\'s sysdata folder). It stays on this phone.', 'Choose aes_keys.txt');
+      if (!f || !(await this.keysFrom(f))) return;
+      keys = await setting('ctr-keys', '');
+    }
+    const src = await this.gameSource(game);
+    if (!src) return;
     this.game = game; this.on = true;
     Player.game = game; Player.skey = '3ds:' + await Profiles.saveKey(game);
     Player.profile = (await Profiles.current(game)).name;
@@ -1682,7 +1753,7 @@ const P3 = {
     Player.layout();
     Audio.clear();
     toast('Starting ' + game.name + '… (the first start takes a while)', 6000);
-    this.worker().postMessage({ t: 'start', file, keys, user: [...this.files].map(([p, d]) => ({ p, d })) });
+    this.worker().postMessage({ t: 'start', file: src.file, parts: src.parts, partSize: src.partSize, size: src.size, keys, user: [...this.files].map(([p, d]) => ({ p, d })) });
     this.loop();
   },
   msg(m) {
