@@ -5,7 +5,7 @@
 /* global Kestrel3DS, FileReaderSync */
 importScripts('kestrel-3ds.js');
 
-let M = null, file = null, reader = null, running = false, keys = 0, touch = 0, tx = 0, ty = 0;
+let M = null, file = null, parts = null, partSize = 0, reader = null, running = false, keys = 0, touch = 0, tx = 0, ty = 0;
 let frames = 0, fpsT = 0, fpsN = 0, fps = 0, nextT = 0, saveT = 0;
 const FRAME_MS = 1000 / 59.83;
 const hashes = new Map();
@@ -16,19 +16,31 @@ const cache = new Map();
 function block(i) {
   let b = cache.get(i);
   if (b) { cache.delete(i); cache.set(i, b); return b; }
-  const off = i * BLOCK;
-  b = new Uint8Array(reader.readAsArrayBuffer(file.slice(off, Math.min(file.size, off + BLOCK))));
+  b = rawRead(i * BLOCK, BLOCK);
   cache.set(i, b);
   if (cache.size > MAX_BLOCKS) cache.delete(cache.keys().next().value);
   return b;
 }
+// the game is one File/Blob, or pieces of partSize bytes each (kept in the app's storage)
+let total = 0;
+function rawRead(off, n) {
+  n = Math.min(n, total - off);
+  if (n <= 0) return new Uint8Array(0);
+  if (!parts) return new Uint8Array(reader.readAsArrayBuffer(file.slice(off, off + n)));
+  const out = new Uint8Array(n); let done = 0;
+  while (done < n) {
+    const p = off + done, i = Math.floor(p / partSize), o = p - i * partSize, k = Math.min(n - done, partSize - o);
+    out.set(new Uint8Array(reader.readAsArrayBuffer(parts[i].slice(o, o + k))), done); done += k;
+  }
+  return out;
+}
 function read(off, n, dst) {
-  if (off >= file.size) return 0;
-  n = Math.min(n, file.size - off);
+  if (off >= total) return 0;
+  n = Math.min(n, total - off);
   let done = 0;
   if (n >= 4 * BLOCK) { // big reads (code, large files) skip the cache
-    const ab = reader.readAsArrayBuffer(file.slice(off, off + n));
-    M.HEAPU8.set(new Uint8Array(ab), dst); return ab.byteLength;
+    const u8 = rawRead(off, n);
+    M.HEAPU8.set(u8, dst); return u8.length;
   }
   while (done < n) {
     const p = off + done, bi = Math.floor(p / BLOCK), b = block(bi), o = p - bi * BLOCK;
@@ -83,38 +95,60 @@ function tick() {
   schedule();
 }
 
-// ---- copy the game into the app's private storage (OPFS), trimmed to the used size
-async function copyToOpfs(src, name) {
+// ---- copy the game into the app's private storage (OPFS). Only the game itself is kept: partition 0 of a .3ds
+// (the e-manual, update data and the empty padding are left out), in pieces of 256 MB (big single files and big
+// offsets are where phones fail). Errors are reported with the step and position, so they can be fixed.
+let PART = 256 << 20;
+function gameRange(src) {
   const head = new Uint8Array(new FileReaderSync().readAsArrayBuffer(src.slice(0, 0x200)));
-  let size = src.size;
-  if (head[0x100] === 0x4E && head[0x101] === 0x43 && head[0x102] === 0x53 && head[0x103] === 0x44) { // NCSD: end of the last partition
-    const dv = new DataView(head.buffer); let end = 0;
-    for (let i = 0; i < 8; i++) { const o = dv.getUint32(0x120 + i * 8, true), s = dv.getUint32(0x124 + i * 8, true); if (s) end = Math.max(end, (o + s) * 0x200); }
-    if (end > 0x4000 && end <= size) size = end;
+  if (head[0x100] === 0x4E && head[0x101] === 0x43 && head[0x102] === 0x53 && head[0x103] === 0x44) { // NCSD: partition 0
+    const dv = new DataView(head.buffer), o = dv.getUint32(0x120, true) * 0x200, n = dv.getUint32(0x124, true) * 0x200;
+    if (n > 0x4000 && o + n <= src.size) return [o, n];
   }
+  return [0, src.size];
+}
+async function copyToOpfs(src, name) {
+  const [start, size] = gameRange(src);
+  const nparts = Math.ceil(size / PART);
   const root = await navigator.storage.getDirectory();
-  const fh = await root.getFileHandle(name, { create: true });
-  const h = await fh.createSyncAccessHandle();
+  const rd = new FileReaderSync(), CH = 8 << 20;
+  let step = 'start', at = 0;
   try {
-    h.truncate(0);
-    const rd = new FileReaderSync(), CH = 8 << 20;
-    for (let off = 0; off < size; off += CH) {
-      const buf = new Uint8Array(rd.readAsArrayBuffer(src.slice(off, Math.min(size, off + CH))));
-      h.write(buf, { at: off });
-      if ((off / CH) % 8 === 0) postMessage({ t: 'copy', done: off, size });
+    for (let i = 0; i < nparts; i++) {
+      step = 'create piece ' + i;
+      const fh = await root.getFileHandle(name + '.' + i, { create: true });
+      step = 'open piece ' + i;
+      const h = await fh.createSyncAccessHandle();
+      try {
+        h.truncate(0);
+        const plen = Math.min(PART, size - i * PART);
+        for (let o = 0; o < plen; o += CH) {
+          at = i * PART + o; step = 'read';
+          const buf = new Uint8Array(rd.readAsArrayBuffer(src.slice(start + at, start + at + Math.min(CH, plen - o))));
+          step = 'write';
+          const w = h.write(buf, { at: o });
+          if (w !== buf.length) throw new Error('wrote ' + w + ' of ' + buf.length + ' bytes (storage full?)');
+          if ((at / CH) % 8 === 0) postMessage({ t: 'copy', done: at, size });
+        }
+        step = 'flush'; h.flush();
+      } finally { h.close(); }
     }
-    h.flush();
-  } finally { h.close(); }
-  postMessage({ t: 'copied', size });
+  } catch (err) {
+    for (let i = 0; i < nparts; i++) { try { await root.removeEntry(name + '.' + i); } catch (_) { /* not there */ } }
+    postMessage({ t: 'copyfail', msg: (err && (err.name + ': ' + err.message)) || String(err), step, at, size });
+    return;
+  }
+  postMessage({ t: 'copied', size, parts: nparts, partSize: PART });
 }
 
 onmessage = async (e) => {
   const m = e.data;
   try {
-    if (m.t === 'copy') { await copyToOpfs(m.file, m.name); return; }
+    if (m.t === 'copy') { if (m.part) PART = m.part; await copyToOpfs(m.file, m.name); return; }
     if (m.t === 'start') {
       if (!M) M = await Kestrel3DS({ locateFile: (f) => f });
-      file = m.file; reader = new FileReaderSync(); cache.clear(); hashes.clear();
+      file = m.file || null; parts = m.parts || null; partSize = m.partSize || 0; reader = new FileReaderSync(); cache.clear(); hashes.clear();
+      total = parts ? m.size : file.size;
       M.k3Read = read;
       try { M.FS.mkdir('/user'); } catch (_) { /* exists */ }
       for (const f of m.user || []) { mkdirs(f.p); M.FS.writeFile(f.p, new Uint8Array(f.d)); hashes.set(f.p, fnv(new Uint8Array(f.d)) ^ f.d.byteLength); }
