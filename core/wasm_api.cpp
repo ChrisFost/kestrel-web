@@ -107,6 +107,10 @@ EMSCRIPTEN_KEEPALIVE int k_load_nds(uint32_t size, int ctx) {
 EMSCRIPTEN_KEEPALIVE void k_touch(int down, int x, int y) { g_touch = down != 0; g_tx = x; g_ty = y; }  // applied at the next frame
 // the DS main RAM (4 MB at 0x02000000) for the Pokémon tools; re-read HEAPU8 after calls (memory can grow)
 EMSCRIPTEN_KEEPALIVE uint8_t* k_nds_ram() { return g_nds ? g_nds->main_ram() : nullptr; }
+// frame skip: 1 = run the next frames without drawing them (the game runs as normal)
+EMSCRIPTEN_KEEPALIVE void k_skip_draw(int on) { if (g_nds) g_nds->skip_draw = on != 0; }
+// speed options for tests (bit 0 = sleep skip-ahead off)
+EMSCRIPTEN_KEEPALIVE void k_nds_opt(int bits) { if (g_nds) g_nds->fast_halt = !(bits & 1); }
 // fixed clock for tests (Unix seconds, 0 = phone clock)
 EMSCRIPTEN_KEEPALIVE void k_nds_rtc(double t) { if (g_nds) g_nds->rtc_fixed = (uint32_t)t; }
 EMSCRIPTEN_KEEPALIVE const char* k_game_code() { static std::string c; c = g_nds ? g_nds->game_code() : ""; return c.c_str(); }
@@ -174,6 +178,7 @@ EMSCRIPTEN_KEEPALIVE int k_dsnp_begin(int me, int my_state, int peer_state, uint
     if (!g_nds->load_state(s1)) return -1;
     if (!peer->load_state(s2)) return -3;
     for (auto* n : {g_nds.get(), peer.get()}) { n->set_sample_rate(48000); n->rtc_fixed = (uint32_t)T; n->gpu3d_.threaded = false; }
+    peer->skip_draw = true;   // the partner's screens are never shown: don't draw them
     g_dsnp_me = me ? 1 : 0;
     g_dsnp_peer = std::move(peer);
     nds::NDS& p0 = g_dsnp_me == 0 ? *g_nds : *g_dsnp_peer;

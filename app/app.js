@@ -784,6 +784,7 @@ const Player = {
     this.w = Core.m._k_width(); this.h = Core.m._k_height();
     this.fps = game.system === 'nds' ? 59.8261 : FPS;
     this.dsShow = await setting('dsShow', 1); // landscape starts on the touch screen
+    this.dsSkip = game.system === 'nds' && await setting('frameSkip', true);
     const cv = $('#screen'); cv.width = this.w; cv.height = this.h;
     const ovc = $('#overlay'); ovc.width = this.w * 4; ovc.height = this.h * 4; // same shape as the screen (GBA is 3:2, GB 10:9)
     this.ctx2d = cv.getContext('2d'); this.img = this.ctx2d.createImageData(this.w, this.h);
@@ -882,18 +883,21 @@ const Player = {
       if (NP.phase === 'sync') { Link.pump(); return; } // GBA link starting: both games wait for each other's copy
       if (n > 0 && NP.phase === 'run') {
         const keys = Pad.poll(); let ran = 0;
-        for (let i = 0; i < n; i++) { if (!NP.step(keys)) break; ran++; }
+        for (let i = 0; i < n; i++) { if (this.dsSkip) Core.m._k_skip_draw(i < n - 1 ? 1 : 0); if (!NP.step(keys)) break; ran++; }
+        if (this.dsSkip) Core.m._k_skip_draw(0);
         NP.flush(); Link.pump();
         this.acc = Math.min(3, this.acc + (n - ran)); // frames we waited for come back once the partner's buttons arrive
         if (!ran) return; // waiting for the partner's buttons
       } else if (n > 0) {
         Core.m._k_set_keys(Pad.poll());
         for (let i = 0; i < n; i++) {
+          if (this.dsSkip) Core.m._k_skip_draw(i < n - 1 ? 1 : 0); // DS running behind: only draw the last frame of the batch
           Core.m._k_run_frame();
           if (G3C.on.size) G3C.tick();
           Link.pump();
           if (Core.m._k_link_stalled && Core.m._k_link_stalled()) break; // waiting for the partner: one frame per screen frame, even on Fast (keeps link timeouts in real seconds)
         }
+        if (this.dsSkip) Core.m._k_skip_draw(0);
       }
       if (n > 0) {
         const len = Core.m._k_audio_len();
@@ -1494,6 +1498,7 @@ $('#btn-settings').addEventListener('click', async () => {
   $('#set-padmode').value = Pad.mode;
   $('#set-landbig').checked = document.body.classList.contains('land-big');
   $('#set-tapwalk').checked = TapWalk.on;
+  $('#set-frameskip').checked = await setting('frameSkip', true);
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
     const est = await navigator.storage.estimate();
@@ -1506,6 +1511,7 @@ $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.v
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
 $('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk on: tap where you want to go' : 'Tap to walk off'); });
+$('#set-frameskip').addEventListener('change', (e) => { setSetting('frameSkip', e.target.checked); if (Player.game && Player.game.system === 'nds') Player.dsSkip = e.target.checked; });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;

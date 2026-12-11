@@ -647,6 +647,21 @@ void NDS::timers_run(int cpu, int cycles) {
         }
     }
 }
+int64_t NDS::timers_next_irq() const {
+    int64_t best = INT64_MAX;
+    for (int cpu = 0; cpu < 2; cpu++)
+        for (int i = 0; i < 4; i++) {
+            const Timer& t = tm_[cpu][i];
+            if (!(t.ctrl & 0x80) || (t.ctrl & 4)) continue;
+            bool irq = t.ctrl & 0x40;
+            for (int j = i + 1; j < 4 && !irq; j++) { const Timer& n = tm_[cpu][j]; if (!(n.ctrl & 0x80) || !(n.ctrl & 4)) break; if (n.ctrl & 0x40) irq = true; }
+            if (!irq) continue;
+            int sh = kTimerShift[t.ctrl & 3];
+            int64_t c = ((int64_t)(0x10000 - t.counter) << sh) - t.sub;
+            if (c < best) best = c;
+        }
+    return best;
+}
 uint16_t NDS::timer_read(int cpu, int i) { return (uint16_t)tm_[cpu][i].counter; }
 void NDS::timer_ctrl_write(int cpu, int i, uint16_t v) {
     Timer& t = tm_[cpu][i];
@@ -1270,6 +1285,12 @@ void NDS::set_touch(bool down, int x, int y) {
 void NDS::run_until(int64_t t) {
     while (now_ < t) {
         int64_t slice = std::min<int64_t>(t - now_, 16);
+        // both CPUs asleep with nothing to wake them before the next timer interrupt or line event: jump there
+        // in one step (same result as many small slices: nothing can happen in between)
+        if (c9_.halted && c7_.halted && !irq_wake(true) && !irq_wake(false) && wifi_.quiet() && fast_halt) {
+            int64_t nt = timers_next_irq();
+            slice = std::max<int64_t>(1, std::min<int64_t>(t - now_, nt));
+        }
         int64_t end = now_ + slice;
         // ARM9 runs at twice the system clock
         while (c9_.time < end * 2) {
@@ -1303,7 +1324,16 @@ void NDS::line_start() {
     if (line_ < 192) {
         dma_trigger(0, 3); // start of display
     }
-    if (line_ == 0) { eng_[0].latch_affine(); eng_[1].latch_affine(); auto t0 = std::chrono::steady_clock::now(); gpu3d_.render(); prof_3d += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
+    if (line_ == 0) {
+        eng_[0].latch_affine(); eng_[1].latch_affine();
+        // frame skip: keep drawing when a display capture runs (its picture lands in VRAM the game uses later)
+        draw_now_ = !skip_draw || (dispcapcnt_ & 0x80000000u);
+#ifdef __EMSCRIPTEN__
+        if (draw_now_) gpu3d_.render();
+#else
+        auto t0 = std::chrono::steady_clock::now(); gpu3d_.render(); prof_3d += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+#endif
+    }
     gpu3d_.check_irq();
 }
 
@@ -1311,11 +1341,18 @@ void NDS::hblank() {
     for (int c = 0; c < 2; c++) { dispstat_[c] |= 2; if (dispstat_[c] & 0x10) raise_irq(c == 0, 1); }
     if (line_ < 192) {
         thread_local uint32_t la[256], lb[256];
+#ifdef __EMSCRIPTEN__
+        if (!draw_now_) { dma_trigger(0, 2); return; }
+        eng_[0].render_line(line_, la);
+        eng_[1].render_line(line_, lb);
+        capture_line(line_, la);
+#else
         auto t1 = std::chrono::steady_clock::now();
         eng_[0].render_line(line_, la);
         eng_[1].render_line(line_, lb);
         capture_line(line_, la);
         prof_2d += std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+#endif
         bool a_top = powcnt1_ & 0x8000;
         uint32_t* top = fb_[0].data() + line_ * 256; uint32_t* bot = fb_[1].data() + line_ * 256;
         std::memcpy(a_top ? top : bot, la, sizeof la);

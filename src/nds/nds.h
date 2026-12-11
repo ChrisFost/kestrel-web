@@ -260,6 +260,8 @@ public:
     bool trace = false;
     double prof_3d = 0, prof_2d = 0;              // seconds spent drawing (headless timing)
     uint32_t rtc_fixed = 0;                       // 0 = host clock
+    bool skip_draw = false; bool draw_now_ = true;
+    bool fast_halt = true;                        // skip ahead while both CPUs sleep (exact)                       // frame skip: don't draw this frame (game logic runs as normal)
 
     // ---------------- used by Cpu / engines ----------------
     uint32_t a9_read32(uint32_t a); uint16_t a9_read16(uint32_t a); uint8_t a9_read8(uint32_t a);
@@ -384,6 +386,7 @@ private:
     struct Timer { uint16_t reload = 0, ctrl = 0; uint32_t counter = 0; int64_t sub = 0; };
     Timer tm_[2][4];
     void timers_run(int cpu, int cycles);
+    int64_t timers_next_irq() const;   // system clocks until the next timer interrupt could fire
     uint16_t timer_read(int cpu, int i);
     void timer_ctrl_write(int cpu, int i, uint16_t v);
     // DMA

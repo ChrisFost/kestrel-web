@@ -78,6 +78,8 @@ struct Wifi {
     bool load(const uint8_t*& p, const uint8_t* e);
 
     int channel() const;
+    // nothing timed is going on (no microsecond counter, wake-up, transfer): the emulator may skip ahead in big steps
+    bool quiet() const { return !(R(0x0E8) & 1) && !wake_left && tx_phase == TX_IDLE && rxq.empty() && !rx_busy && !R(0x10C) && !((R(0x0EE) & 1) && R(0x118)); }
     bool would_accept(const WifiFrame& f) const;
     void hear(const WifiFrame& f) { rxq.push_back(f); }
 
