@@ -6,12 +6,14 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "../../src/gb/gb.h"
-#include "../../src/gba/gba.h"
-#include "../../src/common/rewind.h"
-#include "../../src/gb/name_typer.h"
-#include "../../src/gb/gen1_assist.h"
-#include "../../src/gba/gen3_walk.h"
+#include "../src/gb/gb.h"
+#include "../src/gba/gba.h"
+#include "../src/common/rewind.h"
+#include "../src/gb/name_typer.h"
+#include "../src/gb/gen1_assist.h"
+#include "../src/gba/gen3_walk.h"
+#include "../src/nds/nds.h"
+#include "../src/nds/ndslink.h"
 
 namespace {
 
@@ -30,10 +32,16 @@ struct WebLink : gb::LinkPort {
 
 std::unique_ptr<gb::GameBoy> g_gb;
 std::unique_ptr<gba::GBA> g_gba;
+std::unique_ptr<nds::NDS> g_nds;
+// DS ROMs (White 2 is 512 MB) stay in JavaScript memory; the core reads pages on demand.
+EM_JS(void, js_rom_read, (int ctx, uint32_t off, uint32_t len, uint8_t* dst), { Module.kRomRead(ctx, off >>> 0, len >>> 0, dst >>> 0); });
+void nds_rom_read(void* ctx, uint32_t off, uint32_t len, uint8_t* dst) { js_rom_read((int)(intptr_t)ctx, off, len, dst); }
+bool g_touch = false; int g_tx = 0, g_ty = 0;
+int g_rewind_every = 8;
 WebLink g_link;
 std::vector<uint32_t> g_rgba;
 std::vector<uint8_t> g_buf, g_out;
-int g_system = 0; // 1 = GB/GBC, 2 = GBA
+int g_system = 0; // 1 = GB/GBC, 2 = GBA, 3 = DS
 gb::NameTyper g_typer;
 uint8_t g_gb_keys = 0;
 uint16_t g_gba_keys = 0;
@@ -58,7 +66,7 @@ EMSCRIPTEN_KEEPALIVE uint8_t* k_alloc(int n) { g_buf.assign(n, 0); return g_buf.
 // system: 1 = GB/GBC, 2 = GBA. Data must be in the k_alloc buffer. bios_len > 0: optional GBA BIOS follows the ROM.
 EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
     std::string err;
-    g_gb.reset(); g_gba.reset(); g_assist_on = false;
+    g_gb.reset(); g_gba.reset(); g_nds.reset(); g_assist_on = false; g_rewind_every = 8;
     std::vector<uint8_t> rom(g_buf.begin(), g_buf.begin() + len);
     if (system == 2) {
         std::vector<uint8_t> bios;
@@ -82,6 +90,30 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
     g_rewind.clear();
     return 1;
 }
+
+// DS: the ROM is read through Module.kRomRead(ctx, offset, length, pointer). size = ROM bytes.
+EMSCRIPTEN_KEEPALIVE int k_load_nds(uint32_t size, int ctx) {
+    std::string err;
+    g_gb.reset(); g_gba.reset(); g_nds.reset(); g_assist_on = false;
+    g_nds.reset(new nds::NDS());
+    g_nds->set_sample_rate(48000);
+    if (!g_nds->load_streamed(size, nds_rom_read, (void*)(intptr_t)ctx, &err)) { g_nds.reset(); return 0; }
+    g_rgba.assign(256 * 384, 0);
+    g_system = 3; g_touch = false;
+    g_rewind.clear(); g_rewind_every = 15;   // a DS state is ~5 MB: one snapshot every 1/4 s
+    return 1;
+}
+// touch the lower screen: x 0..255, y 0..191
+EMSCRIPTEN_KEEPALIVE void k_touch(int down, int x, int y) { g_touch = down != 0; g_tx = x; g_ty = y; }  // applied at the next frame
+// the DS main RAM (4 MB at 0x02000000) for the Pokémon tools; re-read HEAPU8 after calls (memory can grow)
+EMSCRIPTEN_KEEPALIVE uint8_t* k_nds_ram() { return g_nds ? g_nds->main_ram() : nullptr; }
+// frame skip: 1 = run the next frames without drawing them (the game runs as normal)
+EMSCRIPTEN_KEEPALIVE void k_skip_draw(int on) { if (g_nds) g_nds->skip_draw = on != 0; }
+// speed options for tests (bit 0 = sleep skip-ahead off)
+EMSCRIPTEN_KEEPALIVE void k_nds_opt(int bits) { if (g_nds) g_nds->fast_halt = !(bits & 1); }
+// fixed clock for tests (Unix seconds, 0 = phone clock)
+EMSCRIPTEN_KEEPALIVE void k_nds_rtc(double t) { if (g_nds) g_nds->rtc_fixed = (uint32_t)t; }
+EMSCRIPTEN_KEEPALIVE const char* k_game_code() { static std::string c; c = g_nds ? g_nds->game_code() : ""; return c.c_str(); }
 
 // ---------------- GBA link play over the internet ("netplay") ----------------
 // Each phone runs BOTH linked GBAs from identical starting states; only button presses travel between phones.
@@ -129,18 +161,62 @@ EMSCRIPTEN_KEEPALIVE void k_np_end() {
 }
 EMSCRIPTEN_KEEPALIVE int k_np_active() { return g_np_peer ? 1 : 0; }
 
+// ---------------- DS wireless play over the internet: like the GBA, each phone runs BOTH DS consoles in
+// lockstep (nds::LinkRunner) from the two players' states; only button presses + touches travel.
+// Input word: keys (12 bits) | touch down << 12 | x << 13 | y << 21.
+std::unique_ptr<nds::NDS> g_dsnp_peer;
+std::unique_ptr<nds::LinkRunner> g_dsnp_run;
+int g_dsnp_me = -1;
+static void dsnp_input(nds::NDS& n, uint32_t in) { n.set_keys((uint16_t)(in & 0xFFF)); n.set_touch((in >> 12) & 1, (in >> 13) & 0xFF, (in >> 21) & 0xFF); }
+// g_buf = [my state][peer state]; ROMs: mine = ctx 0, peer = ctx peer_ctx (0 when it is the same game file)
+EMSCRIPTEN_KEEPALIVE int k_dsnp_begin(int me, int my_state, int peer_state, uint32_t peer_rom_size, int peer_ctx, double T) {
+    if (!g_nds) return 0;
+    std::vector<uint8_t> s1(g_buf.begin(), g_buf.begin() + my_state), s2(g_buf.begin() + my_state, g_buf.begin() + my_state + peer_state);
+    std::string err;
+    std::unique_ptr<nds::NDS> peer(new nds::NDS());
+    if (!peer->load_streamed(peer_rom_size, nds_rom_read, (void*)(intptr_t)peer_ctx, &err)) return -2;
+    if (!g_nds->load_state(s1)) return -1;
+    if (!peer->load_state(s2)) return -3;
+    for (auto* n : {g_nds.get(), peer.get()}) { n->set_sample_rate(48000); n->rtc_fixed = (uint32_t)T; n->gpu3d_.threaded = false; }
+    peer->skip_draw = true;   // the partner's screens are never shown: don't draw them
+    g_dsnp_me = me ? 1 : 0;
+    g_dsnp_peer = std::move(peer);
+    nds::NDS& p0 = g_dsnp_me == 0 ? *g_nds : *g_dsnp_peer;
+    nds::NDS& p1 = g_dsnp_me == 0 ? *g_dsnp_peer : *g_nds;
+    g_dsnp_run.reset(new nds::LinkRunner(p0, p1, false));
+    g_rewind.clear();
+    return 1;
+}
+EMSCRIPTEN_KEEPALIVE void k_dsnp_frame(uint32_t in0, uint32_t in1) {
+    if (!g_dsnp_run) return;
+    dsnp_input(*g_dsnp_run->n[0], in0); dsnp_input(*g_dsnp_run->n[1], in1);
+    g_dsnp_run->run_frame();
+    g_dsnp_peer->samples().clear();
+}
+EMSCRIPTEN_KEEPALIVE uint32_t k_dsnp_hash() { return g_dsnp_run ? (g_dsnp_run->n[0]->sync_hash() * 31u) ^ g_dsnp_run->n[1]->sync_hash() : 0; }
+EMSCRIPTEN_KEEPALIVE void k_dsnp_end() {
+    if (!g_dsnp_run) return;
+    g_dsnp_run.reset(); g_dsnp_peer.reset(); g_dsnp_me = -1;
+    if (g_nds) { g_nds->wifi().air = nullptr; g_nds->wifi().air_id = -1; g_nds->rtc_fixed = 0; }
+    g_rewind.clear();
+}
+EMSCRIPTEN_KEEPALIVE int k_dsnp_active() { return g_dsnp_run ? 1 : 0; }
+// current keys + touch as one input word (for link play)
+EMSCRIPTEN_KEEPALIVE uint32_t k_ds_input() { return (g_gba_keys & 0xFFF) | (g_touch ? 1u << 12 : 0) | ((uint32_t)(g_tx & 0xFF) << 13) | ((uint32_t)(g_ty & 0xFF) << 21); }
+
 EMSCRIPTEN_KEEPALIVE void k_set_rate(int hz) {
     if (g_gba) g_gba->set_sample_rate(hz);
     if (g_gb) g_gb->apu.set_sample_rate(hz);
+    if (g_nds) g_nds->set_sample_rate(hz);
 }
 
-EMSCRIPTEN_KEEPALIVE int k_width() { return g_system == 2 ? gba::kWidth : gb::kWidth; }
-EMSCRIPTEN_KEEPALIVE int k_height() { return g_system == 2 ? gba::kHeight : gb::kHeight; }
+EMSCRIPTEN_KEEPALIVE int k_width() { return g_system == 3 ? 256 : g_system == 2 ? gba::kWidth : gb::kWidth; }
+EMSCRIPTEN_KEEPALIVE int k_height() { return g_system == 3 ? 384 : g_system == 2 ? gba::kHeight : gb::kHeight; }
 EMSCRIPTEN_KEEPALIVE int k_is_cgb() { return g_gb && g_gb->cgb() ? 1 : 0; }
 
 EMSCRIPTEN_KEEPALIVE const char* k_title() {
     static std::string t;
-    t = g_gba ? g_gba->title() : (g_gb ? g_gb->cart.title() : "");
+    t = g_nds ? g_nds->title() : g_gba ? g_gba->title() : (g_gb ? g_gb->cart.title() : "");
     return t.c_str();
 }
 
@@ -148,6 +224,7 @@ EMSCRIPTEN_KEEPALIVE const char* k_title() {
 EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
     g_gba_keys = (uint16_t)k;
     if (g_gba) g_gba->set_keys((uint16_t)k);
+    // DS: keys (+ X 1024, Y 2048) are applied at the start of the next frame (k_run_frame / link play)
     if (g_gb) {
         uint8_t m = 0;
         if (k & 1) m |= gb::BtnA; if (k & 2) m |= gb::BtnB; if (k & 4) m |= gb::BtnSelect; if (k & 8) m |= gb::BtnStart;
@@ -157,16 +234,17 @@ EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
 }
 
 EMSCRIPTEN_KEEPALIVE void k_run_frame() {
-    if (g_gba) { if (g_walk3.active()) g_gba->set_keys(g_walk3.keys(*g_gba, g_gba_keys)); g_gba->run_frame(); }
+    if (g_nds) { g_nds->set_keys(g_gba_keys & 0xFFF); g_nds->set_touch(g_touch, g_tx, g_ty); g_nds->run_frame(); }
+    else if (g_gba) { if (g_walk3.active()) g_gba->set_keys(g_walk3.keys(*g_gba, g_gba_keys)); g_gba->run_frame(); }
     else if (g_gb) {
         uint8_t b = g_gb_keys;
         if (g_assist_on && g_assist.walking()) b = g_assist.walk_buttons(*g_gb, b);
         g_gb->set_buttons(g_typer.busy() ? g_typer.tick(*g_gb) : b); g_gb->run_frame();
         if (g_assist_on) g_assist.update(*g_gb);
     }
-    if (!g_link.up && ++g_rewind_tick >= 8) {
+    if (!g_link.up && !g_dsnp_run && ++g_rewind_tick >= g_rewind_every) {
         g_rewind_tick = 0;
-        auto st = g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
+        auto st = g_nds ? g_nds->save_state() : g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
         if (!st.empty()) g_rewind.push(std::move(st));
     }
 }
@@ -175,6 +253,7 @@ EMSCRIPTEN_KEEPALIVE void k_run_frame() {
 EMSCRIPTEN_KEEPALIVE int k_rewind_step() {
     if (!g_rewind.size() || g_link.up) return -1;
     auto st = g_rewind.pop();
+    if (g_nds) { g_nds->load_state(st); g_nds->run_frame(); g_nds->samples().clear(); return (int)g_rewind.size(); }
     if (g_gba) g_gba->load_state(st); else if (g_gb) g_gb->load_state(st);
     if (g_gba) { g_gba->run_frame(); g_gba->samples().clear(); }
     else if (g_gb) { g_gb->set_buttons(0); g_gb->run_frame(); g_gb->apu.samples().clear(); if (g_assist_on) g_assist.update(*g_gb); }
@@ -212,6 +291,14 @@ EMSCRIPTEN_KEEPALIVE void k_name_done() { g_typer.finish(); }
 
 // RGBA bytes for canvas ImageData
 EMSCRIPTEN_KEEPALIVE uint32_t* k_frame() {
+    if (g_nds) {
+        for (int s = 0; s < 2; s++) {
+            const uint32_t* src = s ? g_nds->bottom() : g_nds->top();
+            uint32_t* dst = g_rgba.data() + s * 256 * 192;
+            for (int i = 0; i < 256 * 192; i++) { uint32_t c = src[i]; dst[i] = 0xFF000000u | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF); }
+        }
+        return g_rgba.data();
+    }
     const uint32_t* src = g_gba ? g_gba->frame() : (g_gb ? g_gb->frame() : nullptr);
     if (!src) return g_rgba.data();
     for (size_t i = 0; i < g_rgba.size(); i++) {
@@ -221,33 +308,36 @@ EMSCRIPTEN_KEEPALIVE uint32_t* k_frame() {
     return g_rgba.data();
 }
 
-static std::vector<int16_t>* audio_vec() { return g_gba ? &g_gba->samples() : (g_gb ? &g_gb->apu.samples() : nullptr); }
+static std::vector<int16_t>* audio_vec() { return g_nds ? &g_nds->samples() : g_gba ? &g_gba->samples() : (g_gb ? &g_gb->apu.samples() : nullptr); }
 EMSCRIPTEN_KEEPALIVE int16_t* k_audio() { auto v = audio_vec(); return v ? v->data() : nullptr; }
 EMSCRIPTEN_KEEPALIVE int k_audio_len() { auto v = audio_vec(); return v ? (int)v->size() : 0; }
 EMSCRIPTEN_KEEPALIVE void k_audio_clear() { auto v = audio_vec(); if (v) v->clear(); }
 
 // battery saves
-EMSCRIPTEN_KEEPALIVE int k_has_save() { return g_gba ? g_gba->has_save() : (g_gb ? g_gb->cart.has_battery() : 0); }
-EMSCRIPTEN_KEEPALIVE int k_save_dirty() { return g_gba ? g_gba->save_dirty : (g_gb ? g_gb->cart.ram_dirty : 0); }
+EMSCRIPTEN_KEEPALIVE int k_has_save() { return g_nds ? g_nds->has_save() : g_gba ? g_gba->has_save() : (g_gb ? g_gb->cart.has_battery() : 0); }
+EMSCRIPTEN_KEEPALIVE int k_save_dirty() { return g_nds ? g_nds->save_dirty : g_gba ? g_gba->save_dirty : (g_gb ? g_gb->cart.ram_dirty : 0); }
 EMSCRIPTEN_KEEPALIVE uint8_t* k_save_get() {
-    g_out = g_gba ? g_gba->save_data() : (g_gb ? g_gb->cart.save_data() : std::vector<uint8_t>());
-    if (g_gba) g_gba->save_dirty = false; else if (g_gb) g_gb->cart.ram_dirty = false;
+    g_out = g_nds ? g_nds->save_data() : g_gba ? g_gba->save_data() : (g_gb ? g_gb->cart.save_data() : std::vector<uint8_t>());
+    if (g_nds) g_nds->save_dirty = false;
+    else if (g_gba) g_gba->save_dirty = false; else if (g_gb) g_gb->cart.ram_dirty = false;
     return g_out.data();
 }
 EMSCRIPTEN_KEEPALIVE int k_out_len() { return (int)g_out.size(); }
 EMSCRIPTEN_KEEPALIVE void k_save_set(int len) {
     std::vector<uint8_t> d(g_buf.begin(), g_buf.begin() + len);
-    if (g_gba) { g_gba->load_save_data(d); g_gba->save_dirty = false; }
+    if (g_nds) { g_nds->load_save_data(d); g_nds->save_dirty = false; }
+    else if (g_gba) { g_gba->load_save_data(d); g_gba->save_dirty = false; }
     else if (g_gb) { g_gb->cart.load_save_data(d); g_gb->cart.ram_dirty = false; }
 }
 
 // save states
 EMSCRIPTEN_KEEPALIVE uint8_t* k_state_get() {
-    g_out = g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
+    g_out = g_nds ? g_nds->save_state() : g_gba ? g_gba->save_state() : (g_gb ? g_gb->save_state() : std::vector<uint8_t>());
     return g_out.data();
 }
 EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
     std::vector<uint8_t> d(g_buf.begin(), g_buf.begin() + len);
+    if (g_nds) { bool ok = g_nds->load_state(d); g_rewind.clear(); return ok; }
     return g_gba ? g_gba->load_state(d) : (g_gb ? g_gb->load_state(d) : 0);
 }
 
@@ -278,17 +368,17 @@ EMSCRIPTEN_KEEPALIVE int k_walk_marker() {
 // bulk read for the Gen 3 panels (EWRAM/IWRAM); result in g_out, length k_out_len()
 EMSCRIPTEN_KEEPALIVE uint8_t* k_mem(int a, int n) {
   g_out.resize(n > 0 ? n : 0);
-  for (int i = 0; i < n; i++) g_out[i] = g_gba ? g_gba->peek8((uint32_t)(a + i)) : (g_gb ? g_gb->peek((uint16_t)(a + i)) : 0);
+  for (int i = 0; i < n; i++) g_out[i] = g_nds ? g_nds->a9_read8((uint32_t)(a + i)) : g_gba ? g_gba->peek8((uint32_t)(a + i)) : (g_gb ? g_gb->peek((uint16_t)(a + i)) : 0);
   return g_out.data();
 }
-EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_gba ? g_gba->peek8((uint32_t)a) : (g_gb ? g_gb->peek((uint16_t)a) : 0); }
+EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_nds ? g_nds->a9_read8((uint32_t)a) : g_gba ? g_gba->peek8((uint32_t)a) : (g_gb ? g_gb->peek((uint16_t)a) : 0); }
 
-EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
+EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_nds) g_nds->reset(); if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
 
 // cheats. GB/GBC: one GameShark / Game Genie code per call. GBA: one whole cheat (all its lines) per call:
 // CodeBreaker, GameShark v1/v2, Action Replay v3 / GameShark SP (encrypted or not), or AAAAAAAA:VV.
 static std::string g_cheat_err;
-EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { g_cheat_err.clear(); return g_gba ? g_gba->add_cheat_code(code, &g_cheat_err) : g_gb ? g_gb->add_cheat_code(code) : 0; }
+EMSCRIPTEN_KEEPALIVE int k_cheat_add(const char* code) { g_cheat_err.clear(); return g_nds ? g_nds->add_cheat_code(code, &g_cheat_err) : g_gba ? g_gba->add_cheat_code(code, &g_cheat_err) : g_gb ? g_gb->add_cheat_code(code) : 0; }
 EMSCRIPTEN_KEEPALIVE const char* k_cheat_error() { return g_cheat_err.c_str(); }
 // write RAM for the Gen 3 quick cheats (EWRAM/IWRAM only)
 EMSCRIPTEN_KEEPALIVE void k_poke(int a, int w, int v) {
@@ -296,7 +386,7 @@ EMSCRIPTEN_KEEPALIVE void k_poke(int a, int w, int v) {
     if (!g_gba || ((ad >> 24) != 2 && (ad >> 24) != 3)) return;
     g_gba->cheat_write(ad, w, (uint32_t)v);
 }
-EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_gb) g_gb->clear_cheats(); if (g_gba) g_gba->clear_cheats(); }
+EMSCRIPTEN_KEEPALIVE void k_cheat_clear() { if (g_nds) g_nds->clear_cheats(); if (g_gb) g_gb->clear_cheats(); if (g_gba) g_gba->clear_cheats(); }
 
 // link cable (GB/GBC)
 EMSCRIPTEN_KEEPALIVE void k_link_state(int up, int host) {

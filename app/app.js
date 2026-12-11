@@ -2,7 +2,7 @@
 'use strict';
 
 const $ = (s) => document.querySelector(s);
-const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512 };
+const KEY = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048 };
 const FPS = 59.7275;
 
 // ------------------------------------------------------------------ storage
@@ -70,14 +70,17 @@ async function sha1hex(buf) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 function detectSystem(name, u8) {
+  if (/\.nds$/i.test(name) || isNdsHeader(u8)) return 'nds';
   if (/\.gba$/i.test(name)) return 'gba';
   if (u8.length > 0xC0 && u8[0xB2] === 0x96 && u8.length >= 0x100000 && !(u8[0x104] === 0xCE && u8[0x105] === 0xED)) return 'gba';
   if (u8.length > 0x150) return (u8[0x143] & 0x80) ? 'gbc' : 'gb';
   return null;
 }
+// DS header: logo checksum CF56h at 15Ch
+function isNdsHeader(u8) { return u8.length > 0x200 && u8[0x15C] === 0x56 && u8[0x15D] === 0xCF; }
 function romTitle(sys, u8) {
   let t = '';
-  const [a, b] = sys === 'gba' ? [0xA0, 0xAC] : [0x134, 0x144];
+  const [a, b] = sys === 'nds' ? [0, 12] : sys === 'gba' ? [0xA0, 0xAC] : [0x134, 0x144];
   for (let i = a; i < b; i++) { const c = u8[i]; if (!c) break; if (c >= 32 && c < 127) t += String.fromCharCode(c); }
   return t.trim();
 }
@@ -87,7 +90,7 @@ function gbRomKey(u8) {
   t = t.replace(/ +$/, '');
   return t + '-' + u8[0x14E].toString(16).padStart(2, '0') + u8[0x14F].toString(16).padStart(2, '0');
 }
-function niceName(file) { return file.replace(/\.(gba|gbc|gb|zip)$/i, '').replace(/[_]+/g, ' ').trim(); }
+function niceName(file) { return file.replace(/\.(gba|gbc|gb|nds|zip)$/i, '').replace(/[_]+/g, ' ').trim(); }
 function toast(msg, ms = 1800) {
   const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), ms);
@@ -126,8 +129,12 @@ let Core = null;
 async function loadCore() {
   if (Core) return Core;
   const m = await KestrelCore();
+  // DS games are too big for wasm memory: the core reads pages from these JS buffers (ctx = index)
+  const roms = [];
+  m.kRomRead = (ctx, off, len, dst) => { const r = roms[ctx]; m.HEAPU8.set(r.subarray(off, Math.min(off + len, r.length)), dst); };
   Core = {
-    m,
+    m, roms,
+    loadNds(romU8) { roms[0] = romU8; return m._k_load_nds(romU8.length, 0) === 1; },
     load(romU8, system, biosU8) {
       const total = romU8.length + (biosU8 ? biosU8.length : 0);
       const p = m._k_alloc(total);
@@ -225,7 +232,7 @@ const Pad = {
     pad.addEventListener('mousedown', mouse); window.addEventListener('mouseup', mouse); pad.addEventListener('mousemove', (e) => mouseDown && mouse(e));
     // keyboard
     const map = { ArrowRight: KEY.RIGHT, ArrowLeft: KEY.LEFT, ArrowUp: KEY.UP, ArrowDown: KEY.DOWN, x: KEY.A, z: KEY.B,
-      a: KEY.L, s: KEY.R, Enter: KEY.START, Backspace: KEY.SELECT, Shift: KEY.SELECT };
+      a: KEY.L, s: KEY.R, Enter: KEY.START, Backspace: KEY.SELECT, Shift: KEY.SELECT, c: KEY.X, d: KEY.Y };
     window.addEventListener('keydown', (e) => { if (!Player.game) return;
       if (e.target && e.target.id !== 'type-input' && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return; // text fields keep their own keys
       if (Player.naming && !e.key.startsWith('Arrow') && e.key !== 'Enter') { // typing a name: keys are letters, not buttons
@@ -303,7 +310,9 @@ const Pad = {
       if (!gp) continue;
       const b = (i) => gp.buttons[i] && gp.buttons[i].pressed;
       // standard mapping, Nintendo layout: right face = A, bottom = B
-      if (b(1) || b(3)) gk |= KEY.A; if (b(0) || b(2)) gk |= KEY.B;
+      const ds = Player.game && Player.game.system === 'nds';
+      if (b(1) || (b(3) && !ds)) gk |= KEY.A; if (b(0) || (b(2) && !ds)) gk |= KEY.B;
+      if (ds && b(3)) gk |= KEY.X; if (ds && b(2)) gk |= KEY.Y;
       if (b(4)) gk |= KEY.L; if (b(5)) gk |= KEY.R; if (b(8)) gk |= KEY.SELECT; if (b(9)) gk |= KEY.START;
       if (b(12) || gp.axes[1] < -0.5) gk |= KEY.UP; if (b(13) || gp.axes[1] > 0.5) gk |= KEY.DOWN;
       if (b(14) || gp.axes[0] < -0.5) gk |= KEY.LEFT; if (b(15) || gp.axes[0] > 0.5) gk |= KEY.RIGHT;
@@ -323,7 +332,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v45 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v46 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -454,7 +463,7 @@ const Link = {
     const note = `${APP_VERSION.split(' ')[0]}|${Player.game ? Player.game.id.slice(0, 12) : ''}|${Player.game ? Player.game.name : ''}\n`;
     const out = new Uint8Array(note.length * 2); for (let i = 0; i < note.length; i++) { out[2 * i] = 72; out[2 * i + 1] = note.charCodeAt(i) & 0xFF; }
     this.queue(out);
-    if (Player.game && Player.game.system === 'gba') NP.start();
+    if (Player.game && (Player.game.system === 'gba' || Player.game.system === 'nds')) NP.start();
     clearTimeout(this.helloTimer);
     this.helloTimer = setTimeout(() => { if (this.up && !this.peer) this.warn('The other phone is running an older Kestrel. On that phone: close Kestrel completely and open it again (maybe twice), until Settings shows ' + APP_VERSION.split(' ')[0] + '.'); }, 5000);
   },
@@ -463,7 +472,7 @@ const Link = {
     const [ver, game, name] = this.hbuf.split('|'); this.hbuf = ''; this.peer = { ver, game, name };
     const mine = APP_VERSION.split(' ')[0], myGame = Player.game ? Player.game.id.slice(0, 12) : '';
     if (ver !== mine && ver !== 'pc') this.warn(`The other phone runs Kestrel ${ver}, this one ${mine}. Close and reopen Kestrel on the older one.`);
-    else if (game && myGame && game !== myGame && !(Player.game && Player.game.system === 'gba')) this.warn(`Different games: the other phone plays "${name}", this one "${Player.game.name}". Trading works best on the same version (both Kestrel Blue, or both Classic).`);
+    else if (game && myGame && game !== myGame && !(Player.game && (Player.game.system === 'gba' || Player.game.system === 'nds'))) this.warn(`Different games: the other phone plays "${name}", this one "${Player.game.name}". Trading works best on the same version (both Kestrel Blue, or both Classic).`);
   },
   warn(msg) { this.status(msg); toast(msg, 7000); },
   // on-screen chip: LINKED (partner connected), WAITING (in a room, no partner yet), hidden = not linked
@@ -515,27 +524,37 @@ const NP = {
       if (this.rxLen === 5 + len) { const kind = this.rx[0], body = this.rx.slice(5, 5 + len); this.rxLen = 0; if (this.rx.length > 1 << 20) this.rx = null; this.onMsg(kind, body); }
     }
   },
+  get ds() { return !!(Player.game && Player.game.system === 'nds'); },
   async start() {
-    if (!Core || !Player.game || Player.game.system !== 'gba') return;
+    if (!Core || !Player.game || (Player.game.system !== 'gba' && Player.game.system !== 'nds')) return;
     this.end();
-    this.phase = 'sync'; this.peerHello = null; this.peerState = null; this.rx = null; this.told = false;
+    this.phase = 'sync'; this.peerHello = null; this.peerState = null; this.rx = null; this.told = false; this.myHello = null;
     Core.m._k_cheat_clear(); if (window.G3C) G3C.set([]); // the other phone runs your game without your cheats, so they are off while linked
     this.myState = Core.state();
+    // a DS state is ~5 MB: send it compressed
+    if (this.ds && window.CompressionStream) { try { this.myStateZ = new Uint8Array(await new Response(new Blob([this.myState]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()); } catch (e) { this.myStateZ = null; } } else this.myStateZ = null;
     const T = Math.floor(Date.now() / 1000) - new Date().getTimezoneOffset() * 60;
-    this.myHello = { v: APP_VERSION.split(' ')[0], sha: Player.game.id, name: Player.game.name, T, D: this.D };
+    this.myHello = { v: APP_VERSION.split(' ')[0], sha: Player.game.id, name: Player.game.name, T, D: this.D, sys: Player.game.system, z: this.myStateZ ? 1 : 0 };
     this.msg(1, new TextEncoder().encode(JSON.stringify(this.myHello)));
-    this.msg(2, this.myState);
+    this.msg(2, this.myStateZ || this.myState);
     Link.status(`Connected (room ${Link.code}). Swapping where you both are in your games…`);
     this.tryBegin();
   },
   async onMsg(kind, body) {
     if (kind === 1) { try { this.peerHello = JSON.parse(new TextDecoder().decode(body)); } catch { return; } this.tryBegin(); }
-    else if (kind === 2) { this.peerState = body; this.tryBegin(); }
-    else if (kind === 3) { for (let i = 0; i + 5 < body.length; i += 6) this.remote.set(u32(body, i), body[i + 4] | body[i + 5] << 8); }
+    else if (kind === 2) {
+      if (this.peerHello && this.peerHello.z) { try { body = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); } catch (e) { Link.warn('Could not read the other phone\'s game state.'); return; } }
+      this.peerState = body; this.tryBegin();
+    }
+    else if (kind === 3) {
+      if (this.ds) { for (let i = 0; i + 7 < body.length; i += 8) this.remote.set(u32(body, i), u32(body, i + 4)); }
+      else for (let i = 0; i + 5 < body.length; i += 6) this.remote.set(u32(body, i), body[i + 4] | body[i + 5] << 8);
+    }
     else if (kind === 4) { const f = u32(body, 0), h = u32(body, 4); this.check(f, h, 'peer'); }
   },
   async tryBegin() {
-    if (this.phase !== 'sync' || !this.peerHello || !this.peerState || !this.myState) return;
+    if (this.phase !== 'sync' || !this.peerHello || !this.peerState || !this.myState || !this.myHello) return;
+    if (this.ds) return this.tryBeginDs();
     const peerRom = await DB.get('roms', this.peerHello.sha);
     if (!peerRom) { this.phase = ''; Link.warn(`To link, this phone also needs "${this.peerHello.name}" in its library (each phone runs both games). Add that game here, then join the room again.`); Cheats.apply(); return; }
     const myRom = await DB.get('roms', Player.game.id);
@@ -555,9 +574,38 @@ const NP = {
     Link.status(`Linked with "${this.peerHello.name}" (room ${Link.code}). Go to the link/Cable Club spot in both games. Keep Kestrel on screen on both phones.`);
     toast('GBA link cable connected');
   },
+  // DS: both consoles run on each phone (nds::LinkRunner); the peer's game file must be in this phone's library
+  async tryBeginDs() {
+    const ph = this.peerHello;
+    if (ph.sys && ph.sys !== 'nds') { this.phase = ''; Link.warn('The other phone is playing a ' + ph.sys.toUpperCase() + ' game. Both phones need a DS game to link.'); return; }
+    let ctx = 0, size = Core.roms[0].length;
+    if (ph.sha !== Player.game.id) {
+      const peerRom = await DB.get('roms', ph.sha);
+      if (!peerRom) { this.phase = ''; Link.warn(`To link, this phone also needs "${ph.name}" in its library (each phone runs both games). Add that game here, then join the room again.`); Cheats.apply(); return; }
+      try { Core.roms[1] = peerRom instanceof Blob ? new Uint8Array(await peerRom.arrayBuffer()) : new Uint8Array(peerRom); } catch (e) { this.phase = ''; Link.warn('Not enough memory on this phone for both games. Link with the same game file on both phones.'); return; }
+      ctx = 1; size = Core.roms[1].length;
+    }
+    const me = Link.host ? 0 : 1, T = Link.host ? this.myHello.T : ph.T;
+    this.D = Math.max(this.myHello.D, ph.D || 5);
+    const p = Core.m._k_alloc(this.myState.length + this.peerState.length);
+    Core.m.HEAPU8.set(this.myState, p); Core.m.HEAPU8.set(this.peerState, p + this.myState.length);
+    const r = Core.m._k_dsnp_begin(me, this.myState.length, this.peerState.length, size, ctx, T);
+    if (r !== 1) { this.phase = ''; Link.warn('Could not start DS link play (' + r + '). Leave the room on both phones and try again.'); return; }
+    this.me = me; this.frame = 0; this.local.clear(); this.hashes.clear(); this.out = [];
+    for (let f = 0; f < this.D; f++) this.local.set(f, 0);
+    for (const [f, k] of this.local) this.queueInput(f, k);
+    this.flush(); this.phase = 'run';
+    Link.status(`Linked with "${ph.name}" (room ${Link.code}). In White 2: go to the Union Room (Pokémon Center, upstairs) in both games. Keep Kestrel on screen on both phones. The games may run slower while linked: this phone runs both.`);
+    toast('DS wireless connected');
+  },
   queueInput(f, k) { this.out.push(f, k); },
   flush() {
     if (!this.out.length) return;
+    if (this.ds) {
+      const b = new Uint8Array(this.out.length * 4); let o = 0;
+      for (let i = 0; i < this.out.length; i += 2) { put32(b, o, this.out[i]); put32(b, o + 4, this.out[i + 1] >>> 0); o += 8; }
+      this.out = []; this.msg(3, b); return;
+    }
     const b = new Uint8Array(this.out.length * 3); let o = 0;
     for (let i = 0; i < this.out.length; i += 2) { put32(b, o, this.out[i]); b[o + 4] = this.out[i + 1] & 255; b[o + 5] = this.out[i + 1] >> 8; o += 6; }
     this.out = []; this.msg(3, b);
@@ -565,13 +613,15 @@ const NP = {
   // run one linked frame if both players' buttons for it are here; false = waiting for the partner
   step(keys) {
     const f = this.frame, ahead = f + this.D;
-    if (!this.local.has(ahead)) { this.local.set(ahead, keys & 0x3FF); this.queueInput(ahead, keys & 0x3FF); }
+    let inp = keys & 0x3FF;
+    if (this.ds) { Core.m._k_set_keys(keys); inp = Core.m._k_ds_input() >>> 0; }
+    if (!this.local.has(ahead)) { this.local.set(ahead, inp); this.queueInput(ahead, inp); }
     if (!this.remote.has(f)) return false;
     const mine = this.local.get(f), theirs = this.remote.get(f);
     this.local.delete(f); this.remote.delete(f);
-    Core.m._k_np_frame(this.me === 0 ? mine : theirs, this.me === 0 ? theirs : mine);
+    (this.ds ? Core.m._k_dsnp_frame : Core.m._k_np_frame)(this.me === 0 ? mine : theirs, this.me === 0 ? theirs : mine);
     this.frame++;
-    if (this.frame % 120 === 0) { const h = Core.m._k_np_hash() >>> 0, b = new Uint8Array(8); put32(b, 0, this.frame); put32(b, 4, h); this.msg(4, b); this.check(this.frame, h, 'mine'); }
+    if (this.frame % 120 === 0) { const h = (this.ds ? Core.m._k_dsnp_hash() : Core.m._k_np_hash()) >>> 0, b = new Uint8Array(8); put32(b, 0, this.frame); put32(b, 4, h); this.msg(4, b); this.check(this.frame, h, 'mine'); }
     return true;
   },
   check(f, h, who) {
@@ -582,7 +632,8 @@ const NP = {
     }
   },
   end() {
-    if (this.phase && Core && Core.m._k_np_active && Core.m._k_np_active()) { Core.m._k_np_end(); Cheats.apply(); }
+    if (this.phase && Core && Core.m._k_dsnp_active && Core.m._k_dsnp_active()) { Core.m._k_dsnp_end(); if (Core.roms) Core.roms.length = 1; Cheats.apply(); }
+    else if (this.phase && Core && Core.m._k_np_active && Core.m._k_np_active()) { Core.m._k_np_end(); Cheats.apply(); }
     else if (this.phase === 'sync') Cheats.apply();
     this.phase = ''; this.remote.clear(); this.local.clear();
   },
@@ -676,7 +727,7 @@ const Cheats = {
     const box = $('#cheat-list'); box.innerHTML = '';
     if (Assist.ok) {
       const words = filter.toLowerCase().split(/\s+/).filter(Boolean).map((w) => w.replace(/s$/, ''));
-      const TL = Assist.g3 ? TOOLS3 : TOOLS;
+      const TL = Assist.g5 ? TOOLS5 : Assist.g3 ? TOOLS3 : TOOLS;
       for (const t of TL) {
         const hay = (t.name + ' ' + t.keys).toLowerCase();
         if (words.length && !words.every((w) => hay.includes(w))) continue;
@@ -716,7 +767,13 @@ const Player = {
     if (!rom) { alert('This game file is missing. Remove it and add it again.'); return; }
     let bios = null;
     if (game.system === 'gba') { const b = await setting('gba-bios', null); if (b) bios = new Uint8Array(b); }
-    if (!Core.load(new Uint8Array(rom), game.system, bios)) { alert('Kestrel could not start this file.'); return; }
+    if (game.system === 'nds') {
+      toast('Loading ' + game.name + '…', 4000);
+      let u8;
+      try { u8 = rom instanceof Blob ? new Uint8Array(await rom.arrayBuffer()) : new Uint8Array(rom); }
+      catch (e) { alert('This phone could not load the whole game into memory (' + (e.message || e) + '). Close other apps or Safari tabs and try again.'); return; }
+      if (!Core.loadNds(u8)) { alert('Kestrel could not start this DS game.'); return; }
+    } else if (!Core.load(new Uint8Array(rom instanceof Blob ? await rom.arrayBuffer() : rom), game.system, bios)) { alert('Kestrel could not start this file.'); return; }
     Core.m._k_set_rate(Audio.rate());
     this.skey = await Profiles.saveKey(game);
     this.profile = (await Profiles.current(game)).name;
@@ -725,11 +782,15 @@ const Player = {
     this.game = game;
     game.played = Date.now(); await DB.put('games', game);
     this.w = Core.m._k_width(); this.h = Core.m._k_height();
+    this.fps = game.system === 'nds' ? 59.8261 : FPS;
+    this.dsShow = await setting('dsShow', 1); // landscape starts on the touch screen
+    this.dsSkip = game.system === 'nds' && await setting('frameSkip', true);
     const cv = $('#screen'); cv.width = this.w; cv.height = this.h;
     const ovc = $('#overlay'); ovc.width = this.w * 4; ovc.height = this.h * 4; // same shape as the screen (GBA is 3:2, GB 10:9)
     this.ctx2d = cv.getContext('2d'); this.img = this.ctx2d.createImageData(this.w, this.h);
-    document.body.classList.toggle('gba', game.system === 'gba');
-    document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' ? 'visible' : 'hidden');
+    document.body.classList.toggle('gba', game.system === 'gba' || game.system === 'nds');
+    document.body.classList.toggle('nds', game.system === 'nds');
+    document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = game.system === 'gba' || game.system === 'nds' ? 'visible' : 'hidden');
     // menu: the editor shows for Gen 1 and Gen 3 Pokémon (Assist.start decides); the battle simulator works from any game
     $('#library').classList.add('hidden'); $('#player').classList.remove('hidden');
     $('#menu-title').textContent = game.name;
@@ -743,9 +804,27 @@ const Player = {
     clearInterval(this.saveTimer);
     this.saveTimer = setInterval(() => this.flushSave(), 3000);
   },
+  // DS: portrait shows both screens; landscape shows one big screen (⇅ or the small picture swaps them)
+  dsSingle: false, dsShow: 0,
+  blit() {
+    if (!this.dsSingle) { this.ctx2d.putImageData(this.img, 0, 0); return; }
+    this.ctx2d.putImageData(this.img, 0, -192 * this.dsShow, 0, 192 * this.dsShow, 256, 192);
+    if (!this.pipCtx) this.pipCtx = $('#pip').getContext('2d');
+    this.pipCtx.putImageData(this.img, 0, -192 * (1 - this.dsShow), 0, 192 * (1 - this.dsShow), 256, 192);
+  },
+  dsSwap(to) {
+    this.dsShow = to === undefined ? 1 - this.dsShow : to;
+    setSetting('dsShow', this.dsShow); this.blit();
+  },
   layout() {
     const wrap = $('#screen-wrap'), cv = $('#screen');
     const land = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
+    if (this.game && this.game.system === 'nds') {
+      this.dsSingle = land; this.h = land ? 192 : 384;
+      if (cv.height !== this.h) { cv.height = this.h; $('#overlay').height = this.h * 4; }
+      $('#pip').classList.toggle('hidden', !land); $('#btn-swap').classList.toggle('hidden', !land);
+      if (this.img) this.blit();
+    } else { $('#pip').classList.add('hidden'); $('#btn-swap').classList.add('hidden'); this.dsSingle = false; }
     const W = window.innerWidth, H = window.innerHeight;
     let maxW = W, maxH = land ? H : H * (Assist.ok ? 0.44 : 0.48);
     if (land) {
@@ -756,6 +835,9 @@ const Player = {
     } else if (this.w === 240) {
       // GBA portrait: the wide screen uses the full width; leave room for L/R and the buttons
       maxH = H * 0.42;
+    } else if (this.h === 384) {
+      // DS portrait: both screens stacked, as big as the buttons allow
+      maxH = Math.max(H * 0.5, H - (Assist.ok ? 390 : 340));
     }
     let s = Math.min(maxW / this.w, maxH / this.h);
     if (s >= 2) s = Math.floor(s * 2) / 2; // crisp-ish
@@ -778,7 +860,7 @@ const Player = {
       if ((Pad.ff || Pad.ffPad || Pad.ffLatch || Pad.rewind) && Link.coreUp && !this.linkSpeedTold) { this.linkSpeedTold = true; toast('Fast and Rewind are off while linked (both games must run at the same speed)', 3500); }
       if (!Link.coreUp) this.linkSpeedTold = false;
       if (Link.away) { this.acc = 0; return; } // partner reconnecting: hold the game so neither side gives up
-      this.acc += dt * FPS * (ff ? 4 : 1);
+      this.acc += dt * (this.fps || FPS) * (ff ? 4 : 1);
       // keep audio fed: nudge the frame count by the device buffer level
       if (!ff && Audio.ready && Audio.enabled) {
         const frames = Audio.level / (Audio.rate() / FPS);
@@ -793,7 +875,7 @@ const Player = {
           if (left < 0) toast('No more rewind history'); else if (left % 8 === 0) toast('Rewinding… ' + Math.round(left * 8 / 60) + ' s left', 700);
           const fp = Core.m._k_frame();
           this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
-          this.ctx2d.putImageData(this.img, 0, 0);
+          this.blit();
           Assist.tick(true);
         }
         return;
@@ -801,18 +883,21 @@ const Player = {
       if (NP.phase === 'sync') { Link.pump(); return; } // GBA link starting: both games wait for each other's copy
       if (n > 0 && NP.phase === 'run') {
         const keys = Pad.poll(); let ran = 0;
-        for (let i = 0; i < n; i++) { if (!NP.step(keys)) break; ran++; }
+        for (let i = 0; i < n; i++) { if (this.dsSkip) Core.m._k_skip_draw(i < n - 1 ? 1 : 0); if (!NP.step(keys)) break; ran++; }
+        if (this.dsSkip) Core.m._k_skip_draw(0);
         NP.flush(); Link.pump();
         this.acc = Math.min(3, this.acc + (n - ran)); // frames we waited for come back once the partner's buttons arrive
         if (!ran) return; // waiting for the partner's buttons
       } else if (n > 0) {
         Core.m._k_set_keys(Pad.poll());
         for (let i = 0; i < n; i++) {
+          if (this.dsSkip) Core.m._k_skip_draw(i < n - 1 ? 1 : 0); // DS running behind: only draw the last frame of the batch
           Core.m._k_run_frame();
           if (G3C.on.size) G3C.tick();
           Link.pump();
           if (Core.m._k_link_stalled && Core.m._k_link_stalled()) break; // waiting for the partner: one frame per screen frame, even on Fast (keeps link timeouts in real seconds)
         }
+        if (this.dsSkip) Core.m._k_skip_draw(0);
       }
       if (n > 0) {
         const len = Core.m._k_audio_len();
@@ -826,7 +911,7 @@ const Player = {
         }
         const fp = Core.m._k_frame();
         this.img.data.set(Core.m.HEAPU8.subarray(fp, fp + this.w * this.h * 4));
-        this.ctx2d.putImageData(this.img, 0, 0);
+        this.blit();
         TapWalk.draw(this.ctx2d);
         Assist.tick(false);
       }
@@ -847,6 +932,7 @@ const Player = {
     clearInterval(this.saveTimer);
     this.game = null;
     $('#player').classList.add('hidden'); $('#library').classList.remove('hidden');
+    if (Core && Core.roms) Core.roms.length = 0; // let the phone free a big DS game
     Library.render();
   },
   async saveState() {
@@ -891,10 +977,13 @@ $('#type-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { C
 const hex = (c) => '#' + (c >>> 0).toString(16).padStart(6, '0').slice(-6);
 const Assist = {
   ok: false, data: null, frame: 0, guide: true, tab: 'main', mapSerial: -1, mapCanvas: null,
-  g3: false,
+  g3: false, g5: false,
   async start() {
     this.g3 = Player.game && Player.game.system === 'gba' ? await G3.start(Player.game) : false;
-    this.ok = this.g3 || !!(Core && Core.m._k_assist_ok());
+    // DS Pokémon Black 2 / White 2 (game codes IRE = Black 2, IRD = White 2)
+    this.g5 = !!(Player.game && Player.game.system === 'nds' && /^IR[DE]/.test(Core.m.UTF8ToString(Core.m._k_game_code())));
+    if (this.g5 && window.G5UI) await G5UI.start(); else if (window.G5UI) G5UI.stop();
+    this.ok = this.g3 || this.g5 || !!(Core && Core.m._k_assist_ok());
     this.guide = await setting('guide', true);
     if (this.ok && !this.g3) Core.m._k_assist_guide(this.guide ? 1 : 0);
     if (this.g3) { G3.have = null; Cheats.addGen3(); }
@@ -905,6 +994,11 @@ const Assist = {
     $('#menu-sheet [data-act=battle]').classList.toggle('hidden', !this.ok);
     $('#menu-sheet [data-act=battle]').textContent = this.g3 ? 'Battle (Gen 3 rules, vs computer, 2 players)…' : 'Battle (rules, vs computer, 2 players, room code)…';
     $('#menu-sheet [data-act=panels]').classList.toggle('hidden', !this.ok);
+    if (this.g5 && !(window.G5UI && G5UI.panels)) { // editor + battle for now; panels/guide arrive with the DS Pokémon tools
+      $('#info-strip').classList.add('hidden'); document.body.classList.remove('assist');
+      $('#menu-sheet [data-act=guide]').classList.add('hidden'); $('#menu-sheet [data-act=panels]').classList.add('hidden');
+    }
+    if (this.g5) $('#menu-sheet [data-act=battle]').textContent = 'Battle (Gen 5 rules, vs computer, 2 players)…';
     this.data = null; this.mapSerial = -1; this.clearOverlay();
     Player.layout();
   },
@@ -917,7 +1011,8 @@ const Assist = {
   },
   tick(force) {
     if (!this.ok || (!force && ++this.frame % 8 !== 0)) return;
-    try { this.data = this.g3 ? G3.data() : JSON.parse(Core.m.UTF8ToString(Core.m._k_assist_json())); } catch (e) { if (this.g3) console.log(e); return; }
+    if (this.g5 && !(window.G5UI && G5UI.panels)) return;
+    try { this.data = this.g5 ? G5UI.data() : this.g3 ? G3.data() : JSON.parse(Core.m.UTF8ToString(Core.m._k_assist_json())); } catch (e) { if (this.g3 || this.g5) console.log(e); return; }
     this.drawOverlay(); this.renderStrip();
     if (!$('#panels-sheet').classList.contains('hidden')) this.renderPanels();
   },
@@ -1030,11 +1125,23 @@ window.KestrelGen3Backend = {
   },
   close() { closeSheets(); Player.resume(); },
 };
+// DS / 3DS editor backend (editor/dsedit.html): edits the battery save, then restarts the game so it loads it
+window.KestrelDSBackend = {
+  gen() { return Player.game && Player.game.system === '3ds' ? 7 : 5; },
+  async save() { await Player.flushSave(true); const b = Core.save(); return b && b.length ? b : null; },
+  async write(bytes) {
+    const old = Core.save();
+    if (old && old.length) await DB.put('saves', { data: old.buffer, updated: Date.now() }, Player.skey + ':before-edit');
+    Core.setSave(bytes); Core.m._k_reset(); await Player.flushSave(true); Audio.clear();
+    return { ok: true };
+  },
+  close() { closeSheets(); Player.resume(); },
+};
 const Editor = {
   open(tab) {
-    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/PureRGB and Ruby/Sapphire/Emerald/FireRed/LeafGreen'); return; }
+    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/PureRGB, Ruby/Sapphire/Emerald/FireRed/LeafGreen and Black 2/White 2'); return; }
     Player.pause();
-    $('#editor-frame').src = (Assist.g3 ? 'editor/gen3editor.html?v=' : 'editor/editor.html?v=') + Date.now() + (tab ? '#' + tab : '');
+    $('#editor-frame').src = (Assist.g5 ? 'editor/dsedit.html?v=' : Assist.g3 ? 'editor/gen3editor.html?v=' : 'editor/editor.html?v=') + Date.now() + (tab ? '#' + tab : '');
     openSheet('#editor-sheet');
   },
 };
@@ -1061,6 +1168,17 @@ const TOOLS3 = [
   { name: 'Trainer: money, coins, badges', keys: 'money cash coins badges trainer', tab: 'trainer' },
   { name: 'Pokédex: seen / owned', keys: 'pokedex pokédex dex seen owned caught complete', tab: 'dex' },
   { name: 'Battle: Gen 3 rules, vs computer, 2 players, room code', keys: 'battle fight vs versus pvp link rules doubles room online', tab: 'battle' },
+];
+
+// the same tools for Gen 5 DS (tabs of editor/dsedit.html)
+const TOOLS5 = [
+  { name: 'Pokémon editor (PKHeX-style)', keys: 'edit editor pkhex change modify pokemon pokémon mon party box stats ivs evs nature shiny moves level nickname species ability item hidden', tab: 'party' },
+  { name: 'Give / spawn a Pokémon (empty party or box slot)', keys: 'give spawn add new get create catch pokemon pokémon mon shiny', tab: 'party' },
+  { name: 'Edit PC boxes', keys: 'edit pc box boxes storage pokemon pokémon', tab: 'boxes' },
+  { name: 'Edit bag items', keys: 'edit bag item items add give inventory balls potions tm hm berries key', tab: 'bag' },
+  { name: 'Trainer: money, badges, name', keys: 'money cash badges trainer name', tab: 'trainer' },
+  { name: 'Pokédex: seen / owned', keys: 'pokedex pokédex dex seen owned caught complete', tab: 'dex' },
+  { name: 'Battle: Gen 5 rules, vs computer, 2 players', keys: 'battle fight vs versus pvp rules', tab: 'battle' },
 ];
 
 // ------------------------------------------------------------------ profiles sheet
@@ -1135,14 +1253,38 @@ const Library = {
     openSheet('#game-sheet');
   },
   async add(file) {
+    if (/\.nds$/i.test(file.name) || (file.size > 64 << 20 && isNdsHeader(new Uint8Array(await file.slice(0, 0x200).arrayBuffer())))) return this.addNds(file);
     let name = file.name, buf = await file.arrayBuffer();
     if (/\.zip$/i.test(name)) { const r = await unzipFirstRom(buf); name = r.name; buf = r.data; }
     return this.addBytes(name, buf);
   },
+  // DS games (White 2 is 512 MB) are kept as a file in the phone's storage and never hashed whole:
+  // the id is the SHA-1 of the first 1 MB plus the size (the same game file gives the same id on every phone)
+  async addNds(file) {
+    const head = new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer());
+    if (!isNdsHeader(head) && !/\.nds$/i.test(file.name)) { alert('That does not look like a Nintendo DS game file.'); return; }
+    const tag = new TextEncoder().encode('|' + file.size);
+    const all = new Uint8Array(head.length + tag.length); all.set(head); all.set(tag, head.length);
+    const id = await sha1hex(all.buffer);
+    const existing = await DB.get('games', id);
+    const g = existing || { id, name: niceName(file.name) || romTitle('nds', head), system: 'nds', size: file.size, added: Date.now(), played: 0 };
+    g.romKey = romTitle('nds', head) + '-' + String.fromCharCode(...head.subarray(12, 16));
+    toast('Adding ' + g.name + ' (' + Math.round(file.size / 1048576) + ' MB)…', 8000);
+    try { await DB.put('roms', file, id); }
+    catch (e) {
+      // older Safari can't keep a file in IndexedDB: store its bytes instead
+      try { await DB.put('roms', await file.arrayBuffer(), id); } catch (e2) { alert('Not enough space on this phone for this game (' + (e2.message || e2) + ').'); return; }
+    }
+    await DB.put('games', g);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+    toast('Added ' + g.name);
+    this.render();
+  },
   async addBytes(name, buf, display) {
     const u8 = new Uint8Array(buf);
     const system = detectSystem(name, u8);
-    if (!system) { alert('That does not look like a Game Boy or Game Boy Advance game file.'); return; }
+    if (!system) { alert('That does not look like a Game Boy, Game Boy Advance or DS game file.'); return; }
+    if (system === 'nds') return this.addNds(new File([buf], name));
     const id = await sha1hex(buf);
     const existing = await DB.get('games', id);
     const g = existing || { id, name: display || niceName(name) || romTitle(system, u8), system, size: u8.length, added: Date.now(), played: 0 };
@@ -1212,6 +1354,7 @@ const Setup = {
     for (const f of files) {
       try {
         if (/\.bps$/i.test(f.name)) { this.bps.push(new Uint8Array(await f.arrayBuffer())); continue; }
+        if (/\.nds$/i.test(f.name)) { await Library.addNds(f); this.log('✓ Added ' + f.name); added++; continue; }
         if (!/\.(gb|gbc|gba|sgb|zip)$/i.test(f.name) || f.size > 64 * 1024 * 1024) continue;
         let name = f.name, buf = await f.arrayBuffer();
         if (/\.zip$/i.test(name)) { try { const r = await unzipFirstRom(buf); name = r.name; buf = r.data; } catch { continue; } }
@@ -1283,7 +1426,10 @@ $('#game-sheet').addEventListener('click', async (e) => {
     const f = await pickFile($('#file-save')); if (!f) return;
     const sk = await Profiles.saveKey(g); const old = await DB.get('saves', sk);
     if (old && !confirm('Replace the current save for ' + g.name + '? (Export it first if you want to keep it.)')) return;
-    await DB.put('saves', { data: await f.arrayBuffer(), updated: Date.now() }, sk);
+    let data = await f.arrayBuffer();
+    // DeSmuME / Delta .dsv saves end with a 122-byte footer ("|<--Snip above here to create a raw sav") : keep the raw part
+    if (g.system === 'nds') { const n = data.byteLength; for (const sz of [0x80000, 0x100000, 0x40000, 0x20000, 0x10000, 0x2000, 0x200]) if (n > sz && n - sz <= 128) { data = data.slice(0, sz); break; } }
+    await DB.put('saves', { data, updated: Date.now() }, sk);
     alert('Save imported.');
   } else if (act === 'rename') {
     const n = prompt('Name', g.name); if (n && n.trim()) { g.name = n.trim(); await DB.put('games', g); Library.render(); closeSheets(); }
@@ -1352,6 +1498,7 @@ $('#btn-settings').addEventListener('click', async () => {
   $('#set-padmode').value = Pad.mode;
   $('#set-landbig').checked = document.body.classList.contains('land-big');
   $('#set-tapwalk').checked = TapWalk.on;
+  $('#set-frameskip').checked = await setting('frameSkip', true);
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
     const est = await navigator.storage.estimate();
@@ -1364,6 +1511,7 @@ $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.v
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
 $('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk and select on' : 'Tap to walk and select off'); });
+$('#set-frameskip').addEventListener('change', (e) => { setSetting('frameSkip', e.target.checked); if (Player.game && Player.game.system === 'nds') Player.dsSkip = e.target.checked; });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1421,13 +1569,48 @@ const TapWalk = {
   },
 };
 
+// ------------------------------------------------------------------ DS touch screen (lower screen = stylus)
+// The finger is the stylus: press, drag and lift on the lower screen. Taps on the upper screen go to
+// tap-to-walk (Pokémon) instead.
+const DsTouch = {
+  id: null,
+  init() {
+    const cv = $('#screen');
+    // canvas pixel -> DS coordinates (y 0..383, lower screen from 192)
+    const pos = (e) => {
+      const r = cv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 256);
+      if (Player.dsSingle) return [x, Math.floor((e.clientY - r.top) / r.height * 192) + 192 * Player.dsShow];
+      return [x, Math.floor((e.clientY - r.top) / r.height * 384)];
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      if (!Player.game || Player.game.system !== 'nds' || !Core) return;
+      const [x, y] = pos(e);
+      if (y < 192) return; // upper screen: tap to walk handles it
+      e.preventDefault(); e.stopImmediatePropagation();
+      this.id = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      if (Core.m._k_walk_cancel) Core.m._k_walk_cancel();
+      Core.m._k_touch(1, Math.max(0, Math.min(255, x)), Math.max(0, Math.min(191, y - 192)));
+      if (Pad.click) Pad.tick();
+    }, { capture: true });
+    cv.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.id || !Core) return;
+      const [x, y] = pos(e); Core.m._k_touch(1, Math.max(0, Math.min(255, x)), Math.max(0, Math.min(191, y - 192)));
+    });
+    const up = (e) => { if (e.pointerId !== this.id || !Core) return; this.id = null; Core.m._k_touch(0, 0, 0); };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    const swap = (e) => { e.preventDefault(); e.stopPropagation(); Player.dsSwap(); };
+    $('#pip').addEventListener('pointerdown', swap); $('#btn-swap').addEventListener('pointerdown', swap);
+    for (const el of [$('#pip'), $('#btn-swap')]) el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+  },
+};
+
 // ------------------------------------------------------------------ boot
 (async function boot() {
   await DB.open();
   Pad.init();
   Pad.click = await setting('click', false);
   Pad.setMode(await setting('padMode', 'dpad'));
-  TapWalk.init(); TapWalk.set(!!(await setting('tapWalk', true)));
+  DsTouch.init(); TapWalk.init(); TapWalk.set(!!(await setting('tapWalk', true)));
   document.body.classList.toggle('land-big', !!(await setting('landBig', false)));
   const relayDefault = window.KESTREL_RELAY || '';
   if (relayDefault && !(await setting('relay', ''))) await setSetting('relay', relayDefault);
