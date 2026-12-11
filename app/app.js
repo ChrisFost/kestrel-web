@@ -332,7 +332,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v46 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v47 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1539,9 +1539,10 @@ const TapWalk = {
     $('#screen').addEventListener('pointerdown', (e) => {
       if (!this.on || !Player.game || !Core || !Core.m._k_walk_tap) return;
       e.preventDefault();
-      if (!Core.m._k_walk_ok()) { if (!this.toldNo) { this.toldNo = true; toast('Tap to walk works in Pokémon Red/Blue/PureRGB, Ruby, Sapphire, Emerald, FireRed and LeafGreen'); } return; }
+      if (!Core.m._k_walk_ok()) { if (!this.toldNo) { this.toldNo = true; toast('Tap to walk works in Pokémon Red/Blue/PureRGB, Ruby, Sapphire, Emerald, FireRed, LeafGreen, Black 2 and White 2'); } return; }
       const r = e.currentTarget.getBoundingClientRect();
-      const x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
+      let x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
+      if (Player.game.system === 'nds' && Player.dsSingle) { x = Math.floor((e.clientX - r.left) / r.width * 256); y = Math.floor((e.clientY - r.top) / r.height * 192) + 192 * Player.dsShow; }
       const msg = Core.m.UTF8ToString(Core.m._k_walk_tap(x, y));
       if (msg) toast(msg, /^Tap again/.test(msg) ? 2600 : 1600);
       this.was = !!Core.m._k_walk_active();
@@ -1554,7 +1555,7 @@ const TapWalk = {
     const act = !!Core.m._k_walk_active();
     if (act) {
       const m = Core.m._k_walk_marker();
-      if (m) {
+      if (m && !(Player.dsSingle && Player.dsShow === 1)) {
         const x = (m & 0xFFFF) - 1024, y = (m >>> 16) - 1024, t = performance.now() / 160;
         ctx.save(); ctx.globalAlpha = 0.65 + 0.25 * Math.sin(t);
         ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, y + 1.5, 13, 13);
