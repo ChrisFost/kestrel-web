@@ -42,6 +42,7 @@ public:
         }
         if (!find_player() || !find_camera()) return "Use the buttons on this screen";
         Obj p = obj(player_);
+        last_x_ = p.tx; last_z_ = p.tz; start_y_ = p.y;
         int tx, tz;
         if (!unproject(sx, sy, fx(p.y), tx, tz)) return "Tap the ground";
         if (tx == p.tx && tz == p.tz) {               // your own spot: step on the way you face (exits)
@@ -69,8 +70,11 @@ public:
             if (f > 5) active_ = false;
             return 0;
         }
-        if (!valid(player_)) { cancel(""); return 0; }   // map changed (door, warp)
+        if (!live(player_)) { cancel(""); return 0; }   // map changed (door, warp)
         Obj p = obj(player_);
+        // a jump of more than one tile, or a change of floor height = a warp, stairs or a new map: stop there
+        if (std::abs(p.tx - last_x_) + std::abs(p.tz - last_z_) > 1 || std::abs(p.y - start_y_) > (12 << 12)) { cancel(""); return 0; }
+        last_x_ = p.tx; last_z_ = p.tz;
         if (++frames_ > 1 && (frames_ & 7) == 0 && textbox(top)) { cancel(""); return 0; }
         if (mode_ == EXIT) {
             if (p.tx != start_x_ || p.tz != start_z_ || frames_ > 50) { active_ = false; status = frames_ > 50 ? "Can't go that way" : ""; return 0; }
@@ -101,13 +105,13 @@ public:
             nx = path_.front();
         }
         uint16_t d = nx.first > p.tx ? kRight : nx.first < p.tx ? kLeft : nx.second > p.tz ? kDown : kUp;
-        if (frames_ > 26) {                               // bumped: that tile is a wall
+        if (frames_ > 20) {                               // bumped: that tile is a wall
             frames_ = 0;
             int fk = facing(p);
             if (fk && fk != d) { cancel(steps_ == 0 ? "Use the buttons on this screen" : "Stopped"); return 0; }  // not free to walk
             if (nx.first == tgt_x_ && nx.second == tgt_z_) { start_face(p, tgt_x_, tgt_z_); return dir_; }
             blocked_.insert(nx);
-            if (++fails_ > 8 || steps_ + fails_ > 120 || !plan(p)) { cancel(steps_ == 0 && fails_ == 1 ? "Use the buttons on this screen" : "Blocked"); return 0; }
+            if (++fails_ > 4 || steps_ + fails_ > 120 || !plan(p)) { cancel("Can't find a way there"); return 0; }
             return 0;
         }
         last_dir_ = d;
@@ -122,7 +126,7 @@ public:
     // target tile's centre on the upper screen (for the marker), false if not visible
     bool marker(const uint8_t* ram, int& x, int& y) {
         ram_ = ram;
-        if (!walking() || !valid(player_) || !have_cam_) return false;
+        if (!walking() || !live(player_) || !have_cam_) return false;
         Obj p = obj(player_);
         float X = tgt_x_ * 16 + 8, Z = tgt_z_ * 16 + 8, sx, sy;
         refresh_camera();
@@ -138,6 +142,7 @@ private:
     bool active_ = false, person_ = false, have_cam_ = false;
     Mode mode_ = WALK;
     uint32_t player_ = 0, cam_ = 0;
+    int last_x_ = 0, last_z_ = 0; int32_t start_y_ = 0;
     int tgt_x_ = 0, tgt_z_ = 0, start_x_ = 0, start_z_ = 0, frames_ = 0, fails_ = 0, steps_ = 0;
     uint16_t dir_ = 0, macro_key_ = 0;
     uint32_t map_key_ = 0;
@@ -157,10 +162,18 @@ private:
         return w(a + 8) == ((x * 16 + 8) << 12) && w(a + 16) == ((z * 16 + 8) << 12);
     }
     bool valid(uint32_t a) const { return a && sig(a) && w(a - 0x10) == -1; }
+    // while a step is under way the position is between tiles: only ask that it is within a tile of the
+    // tile numbers (the tile numbers switch at the start of a step)
+    bool live(uint32_t a) const {
+        if (!a || a < 0x10 || a + 0x14 > kSize || w(a - 0x10) != -1) return false;
+        int32_t x = w(a) & 0xFFFF, z = w(a + 4) & 0xFFFF;
+        if (x > 4000 || z > 4000) return false;
+        return std::abs(w(a + 8) - ((x * 16 + 8) << 12)) <= (16 << 12) && std::abs(w(a + 16) - ((z * 16 + 8) << 12)) <= (16 << 12);
+    }
     Obj obj(uint32_t a) const { return Obj{w(a) & 0xFFFF, w(a + 4) & 0xFFFF, w(a + 8), w(a + 12), w(a + 16)}; }
 
     bool find_player() {
-        if (valid(player_)) return true;
+        if (live(player_)) return true;
         player_ = 0;
         for (uint32_t a = 0x10; a + 0x14 < kSize; a += 4)
             if (w(a - 0x10) == -1 && sig(a)) { player_ = a; return true; }
