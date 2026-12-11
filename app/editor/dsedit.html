@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Kestrel - DS / 3DS Pokémon editor</title>
+<style>
+  :root { --bg:#14161d; --panel:#1e2230; --line:#2f3548; --text:#e8eaf2; --dim:#9aa1b8; --acc:#5b8cff; --bad:#ff6b6b; --ok:#4cd17a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:10px; align-items:center; padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  select, input, button { font:inherit; color:var(--text); background:#272c3d; border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  input[type=number] { width:76px; }
+  button { cursor:pointer; } button.primary { background:var(--acc); border-color:var(--acc); color:#fff; font-weight:600; }
+  nav { display:flex; gap:4px; padding:8px 14px 0; flex-wrap:wrap; }
+  nav button { border-radius:6px 6px 0 0; border-bottom:none; } nav button.on { background:var(--panel); color:#fff; }
+  main { padding:10px; }
+  @media (max-width: 600px) { .grid { grid-template-columns:1fr 1fr; } .mon { font-size:12px; padding:7px; } header { padding:8px; gap:6px; } header h1 { font-size:14px; width:100%; } #status { width:100%; margin:0; font-size:12px; }
+    dialog { padding:10px; } input[type=number] { width:62px; } #e-stats input { width:44px; padding:4px; } #e-moves { grid-template-columns:1fr; } #e-stats { display:block; overflow-x:auto; max-width:100%; } .dexgrid { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:8px; }
+  .mon { background:#272c3d; border:1px solid var(--line); border-radius:8px; padding:9px 10px; cursor:pointer; text-align:left; width:100%; color:var(--text); }
+  .mon:hover { border-color:var(--acc); } .mon.empty { color:var(--dim); text-align:center; } .mon b { font-size:15px; }
+  .dim { color:var(--dim); } .warn { color:#ffcc66; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  label.f { display:flex; flex-direction:column; gap:3px; color:var(--dim); font-size:12px; }
+  label.f input, label.f select { color:var(--text); font-size:14px; }
+  table { border-collapse:collapse; } td, th { padding:3px 6px; text-align:left; }
+  #e-stats input { width:64px; } #e-moves { display:grid; grid-template-columns:1fr 1fr; gap:6px; } #e-moves select { width:100%; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; width:min(820px,96vw); max-height:94vh; }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  .dexgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:2px 10px; max-height:65vh; overflow:auto; }
+  .dex { font-size:13px; white-space:nowrap; }
+  .sh { color:#ffd166; } .ty { display:inline-block; font-size:11px; padding:0 6px; border-radius:8px; color:#111; font-weight:600; margin-right:3px; }
+  #status { margin-left:auto; }
+  .bt .card { background:#272c3d; border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .hpbar { height:8px; background:#11131a; border-radius:4px; overflow:hidden; margin:4px 0; } .hpbar div { height:100%; transition:width .3s; }
+  .mvgrid { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .mvb { text-align:left; display:flex; flex-direction:column; padding:8px 9px; border-width:2px; }
+  .mvb small { color:var(--dim); font-size:11px; }
+  .blog { background:#11131a; border:1px solid var(--line); border-radius:8px; padding:8px; height:180px; overflow:auto; font-size:13px; margin:8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DS / 3DS Pokémon editor</h1>
+  <button onclick="closeEd()">✕ Close</button>
+  <button class="primary" onclick="writeSave()">Write save</button>
+  <label class="row"><input type="checkbox" id="fullheal"> Full heal party on write</label>
+  <span id="status" class="dim"></span>
+</header>
+<nav id="tabs"></nav>
+<main id="main"><div class="panel">Loading your save…</div></main>
+<dialog id="dlg"><div id="dlgbody"></div></dialog>
+<script src="pkbattle.js"></script>
+<script src="gen5save.js"></script>
+<script>
+let D = null, S = null, PATH = null, GEN = 0, TAB = 'party', BOX = 0, EDIT = null, DIRTY = false;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const SK = ['HP','Atk','Def','Spe','SpA','SpD'];
+const TYCOL = {1:'#a8a878',2:'#c03028',3:'#a890f0',4:'#a040a0',5:'#e0c068',6:'#b8a038',7:'#a8b820',8:'#705898',9:'#b8b8d0',10:'#f08030',11:'#6890f0',12:'#78c850',13:'#f8d030',14:'#f85888',15:'#98d8d8',16:'#7038f8',17:'#705848',18:'#ee99ac'};
+const BALLS = {1:'Master',2:'Ultra',3:'Great',4:'Poké',5:'Safari',6:'Net',7:'Dive',8:'Nest',9:'Repeat',10:'Timer',11:'Luxury',12:'Premier',13:'Dusk',14:'Heal',15:'Quick',16:'Cherish',17:'Fast',18:'Level',19:'Lure',20:'Heavy',21:'Love',22:'Friend',23:'Moon',24:'Sport',25:'Dream',26:'Beast'};
+const st = (m, c) => { $('#status').textContent = m; $('#status').className = c || 'dim'; };
+const sp = id => D.species[id] || {name:'?', forms:[{base:[0,0,0,0,0,0],abilities:[0,0,0],types:[1,1]}], growth:1, gender:0};
+const form = (id, f) => { const s = sp(id); return s.forms[f] || s.forms[0]; };
+const tyb = t => `<span class="ty" style="background:${TYCOL[t]}">${esc(D.types[t])}</span>`;
+function mark() { DIRTY = true; st('Unsaved edits: press Write save', 'warn'); }
+
+function calcStats(m) {
+  const f = form(m.species, m.form || 0), nat = D.natures[m.nature % 25];
+  return f.base.map((b, i) => {
+    const iv = (GEN === 7 && (m.hyper >> i) & 1) ? 31 : m.ivs[i];
+    let v = Math.floor((2 * b + iv + Math.floor(m.evs[i] / 4)) * m.level / 100);
+    if (i === 0) return m.species === 292 ? 1 : v + m.level + 10;
+    v += 5; if (nat.up !== nat.down) { if (i === nat.up) v = Math.floor(v * 110 / 100); if (i === nat.down) v = Math.floor(v * 90 / 100); }
+    return v;
+  });
+}
+const expFor = (m, lv) => D.growth[sp(m.species).growth][lv - 1];
+
+// Phone version: the save comes from the game running in Kestrel (window.parent.KestrelDSBackend), is
+// edited here in the browser, and goes back into the game, which then restarts so it loads the edited save.
+const B = window.parent && window.parent.KestrelDSBackend;
+let RAW = null;
+function closeEd() { if (DIRTY && !confirm('Close without writing your edits?')) return; B && B.close(); }
+function libFor(gen) { return gen === 7 ? window.Gen7 : window.Gen5; }
+async function init() {
+  if (location.hash.length > 1) TAB = location.hash.slice(1);
+  if (!B) { st('Open this from Kestrel (game menu > Pokémon editor).', 'bad'); return; }
+  RAW = await B.save();
+  if (!RAW || !RAW.length) { $('#main').innerHTML = '<div class="panel">This game has no save yet. Start a game and save once (in the game menu), then open the editor again.</div>'; return; }
+  GEN = B.gen ? B.gen() : 5;
+  D = await (await fetch('gen' + GEN + 'data.json')).json();
+  libFor(GEN).setData(D);
+  try { S = libFor(GEN).open ? libFor(GEN).open(RAW).toDict() : new Gen5.Gen5Save(RAW).toDict(); } catch (e) { $('#main').innerHTML = `<div class="panel bad">${esc(e.message || e)}</div>`; return; }
+  loadSel();
+}
+async function loadSel() {
+  BOX = 0; DIRTY = false;
+  const bad = (S.checks || []).filter(c => !c[1]).map(c => c[0]);
+  st(`${S.game} loaded` + (bad.length ? ` (checksums already off in: ${bad.join(', ')})` : ', all checksums good') + (S.gen === 7 && !S.write_ok ? `. View only: ${S.write_why}` : ''), bad.length || (S.gen === 7 && !S.write_ok) ? 'warn' : 'ok');
+  render();
+}
+async function writeSave() {
+  if (!S) return;
+  if (GEN === 7 && !S.write_ok) { st('View only: ' + (S.write_why || 'writing is locked for this save'), 'warn'); return; }
+  let r;
+  try { r = libFor(GEN).writeSave(RAW, JSON.parse(JSON.stringify(S)), $('#fullheal').checked); } catch (e) { st(e.message || String(e), 'bad'); return; }
+  if (r.unchanged) { st('Nothing changed.', 'ok'); return; }
+  if (!confirm('Write the edited save into the game? The game restarts and loads it (anything not saved in the game since your last in-game save is lost). Kestrel keeps the previous save as a backup.')) return;
+  const w = await B.write(r.bytes);
+  if (!w || !w.ok) { st('Could not write: ' + ((w && w.msg) || 'unknown error'), 'bad'); return; }
+  RAW = r.bytes; S = r.save; DIRTY = false; render();
+  st('Saved into the game. The game restarted with your edits. (The save from before is kept as a backup.)', 'ok');
+}
+
+function monLine(m) {
+  if (!m) return '<span>empty</span>';
+  const s = sp(m.species), f = form(m.species, m.form || 0);
+  const g = m.genderless ? '' : (m.female ? ' ♀' : ' ♂');
+  return `<b>${m.shiny ? '<span class="sh">★</span> ' : ''}${esc(m.nickname || s.name)}</b>${g} <span class="dim">Lv ${m.level}${m.egg ? ' (egg)' : ''}</span><br>
+    <span class="dim">${esc(s.name)}</span> ${f.types.filter((t, i) => i === 0 || t !== f.types[0]).map(tyb).join('')}<br>
+    <span class="dim">${esc(D.natures[m.nature % 25].name)} · ${esc(D.abilities[m.ability] || '-')}${m.item ? ' · @' + esc(D.items[m.item] || m.item) : ''}</span><br>
+    <span class="dim">IVs ${m.ivs.join('/')}</span>${m.valid === false ? ' <span class="bad">bad checksum</span>' : ''}`;
+}
+function render() {
+  const tabs = ['party','boxes','bag','trainer','dex','battle'], names = {party:'Party',boxes:'PC boxes',bag:'Bag',trainer:'Trainer',dex:'Pokédex',battle:'Battle'};
+  $('#tabs').innerHTML = tabs.map(t => `<button class="${t === TAB ? 'on' : ''}" onclick="TAB='${t}';render()">${names[t]}</button>`).join('');
+  if (!S) return;
+  const M = $('#main'); let h = '';
+  if (TAB === 'party') {
+    h = '<div class="grid">' + [0,1,2,3,4,5].map(i => `<button class="mon ${S.party[i] ? '' : 'empty'}" onclick="openMon('p',${i})">${monLine(S.party[i])}</button>`).join('') + '</div>';
+    h += '<p class="dim">Tap a Pokémon to edit it. Tap an empty slot to add one. Stats are recalculated from level, IVs, EVs and nature.</p>';
+  } else if (TAB === 'boxes') {
+    h = `<div class="row"><button onclick="BOX=(BOX+${S.boxes.length - 1})%${S.boxes.length};render()">◀</button><select onchange="BOX=+this.value;render()">${S.boxes.map((b, i) => `<option value="${i}" ${i === BOX ? 'selected' : ''}>${esc(S.box_names[i] || 'Box ' + (i + 1))} (${b.filter(Boolean).length})</option>`).join('')}</select><button onclick="BOX=(BOX+1)%${S.boxes.length};render()">▶</button></div>`;
+    h += '<div class="grid">' + S.boxes[BOX].map((m, i) => `<button class="mon ${m ? '' : 'empty'}" onclick="openMon('b',${i})">${monLine(m)}</button>`).join('') + '</div>';
+  } else if (TAB === 'bag') {
+    const items = Object.entries(D.items).sort((a, b) => a[1].localeCompare(b[1]));
+    const iopts = sel => '<option value="0">(remove)</option>' + items.map(([k, n]) => `<option value="${k}" ${+k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    S.bag.forEach((P, p) => {
+      h += `<div class="panel" style="margin-bottom:10px"><h3 style="margin-top:0">${esc(P.name)} <span class="dim">(${P.items.length}/${P.slots})</span></h3><table>`;
+      P.items.forEach((it, i) => { h += `<tr><td><select onchange="S.bag[${p}].items[${i}].id=+this.value;if(!+this.value)S.bag[${p}].items.splice(${i},1);mark();render()">${iopts(it.id)}</select></td><td><input type="number" min="1" max="999" value="${it.count}" onchange="S.bag[${p}].items[${i}].count=+this.value;mark()"></td></tr>`; });
+      if (P.items.length < P.slots) h += `<tr><td><select onchange="if(+this.value){S.bag[${p}].items.push({id:+this.value,count:1});mark();render()}">${iopts(-1)}</select></td><td class="dim">add</td></tr>`;
+      h += '</table></div>';
+    });
+  } else if (TAB === 'trainer') {
+    const t = S.trainer;
+    h = `<div class="panel"><div class="row"><label class="f">Name <input id="t-name" maxlength="${GEN === 7 ? 12 : 7}" value="${esc(t.name)}"></label>
+      <label class="f">Money <input type="number" id="t-money" min="0" max="9999999" value="${t.money ?? 0}"></label>
+      ${GEN === 5 ? `<label class="f">Badges (bits) <input type="number" id="t-badges" min="0" max="255" value="${t.badges ?? 0}"></label>` : ''}</div>
+      <p class="dim">ID ${t.tid}${GEN === 7 ? ` (shown in game as ${String((((t.sid << 16) | t.tid) >>> 0) % 1000000).padStart(6, '0')})` : ''} · SID ${t.sid} · ${t.female ? 'female' : 'male'}${t.hours !== undefined ? ` · play time ${t.hours}:${String(t.minutes).padStart(2, '0')}` : ''}</p></div>`;
+  } else if (TAB === 'dex') {
+    if (!S.dex) h = '<div class="panel dim">Pokédex editing for this game is not ready yet.</div>';
+    else {
+      const n = S.dex.caught.length;
+      h = `<div class="row"><button onclick="dexAll(1)">Mark all caught</button><button onclick="dexAll(0)">Clear all</button><span class="dim">${S.dex.caught.filter(Boolean).length} caught, ${S.dex.seen.filter(Boolean).length} seen</span></div><div class="dexgrid panel">`;
+      for (let i = 0; i < n; i++) h += `<label class="dex"><input type="checkbox" ${S.dex.seen[i] ? 'checked' : ''} onchange="S.dex.seen[${i}]=+this.checked;if(!this.checked)S.dex.caught[${i}]=0;mark();render()"> seen <input type="checkbox" ${S.dex.caught[i] ? 'checked' : ''} onchange="S.dex.caught[${i}]=+this.checked;if(this.checked)S.dex.seen[${i}]=1;mark();render()"> #${String(i + 1).padStart(3, '0')} ${esc(sp(i + 1).name)}</label>`;
+      h += '</div>';
+    }
+  } else if (TAB === 'battle') { M.innerHTML = ''; window.PKBattle ? PKBattle.render(M, D, S, GEN) : (M.innerHTML = '<div class="panel">Battle tab not loaded.</div>'); return; }
+  M.innerHTML = h;
+  if (TAB === 'trainer') {
+    $('#t-name').onchange = e => { S.trainer.name = e.target.value; mark(); };
+    $('#t-money').onchange = e => { S.trainer.money = +e.target.value; mark(); };
+    if ($('#t-badges')) $('#t-badges').onchange = e => { S.trainer.badges = +e.target.value; mark(); };
+  }
+}
+function dexAll(v) { S.dex.caught = S.dex.caught.map(() => v); S.dex.seen = S.dex.seen.map(() => v); mark(); render(); }
+
+function newMon() {
+  const t = S.trainer;
+  return {species: 25, form: 0, nickname: 'Pikachu', nicknamed: false, level: 5, exp: 0, nature: 0, ability_ix: 0, ability: 0, item: 0,
+    ivs: [31,31,31,31,31,31], evs: [0,0,0,0,0,0], moves: [84,0,0,0], pp: [30,0,0,0], ppups: [0,0,0,0], shiny: false, female: false, genderless: false,
+    friendship: 70, ball: 4, met_level: 5, ot: t.name, ot_female: t.female, tid: t.tid, sid: t.sid, egg: false, hyper: 0, fresh: true};
+}
+function openMon(where, i) {
+  const cur = where === 'p' ? S.party[i] : S.boxes[BOX][i];
+  EDIT = {where, i, m: JSON.parse(JSON.stringify(cur || newMon())), isNew: !cur};
+  const m = EDIT.m;
+  { const f = form(m.species, m.form); const ix = m.hidden ? 2 : f.abilities.indexOf(m.ability);
+    if (m.ability_ix === undefined || f.abilities[m.ability_ix] !== m.ability) m.ability_ix = EDIT.isNew ? 0 : (ix >= 0 && f.abilities[ix] === m.ability ? ix : -1); }
+  const spOpts = Object.entries(D.species).map(([k, s]) => `<option value="${k}">#${String(k).padStart(3, '0')} ${esc(s.name)}</option>`).join('');
+  const mvOpts = '<option value="0">-</option>' + Object.entries(D.moves).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('');
+  const itOpts = '<option value="0">(none)</option>' + Object.entries(D.items).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+  $('#dlgbody').innerHTML = `<h3 style="margin-top:0">${EDIT.isNew ? 'Add' : 'Edit'} Pokémon</h3>
+  <div class="row"><label class="f">Species <select id="e-sp">${spOpts}</select></label><label class="f">Form <input type="number" id="e-form" min="0" max="31"></label>
+   <label class="f">Nickname <input id="e-nick" maxlength="12" style="width:130px"></label><label class="f">Level <input type="number" id="e-lv" min="1" max="100"></label>
+   <label class="f">Nature <select id="e-nat">${D.natures.map((n, k) => `<option value="${k}">${esc(n.name)}${n.up !== n.down ? ` (+${SK[n.up]} -${SK[n.down]})` : ''}</option>`).join('')}</select></label></div>
+  <div class="row"><label class="f">Ability <select id="e-ab"></select></label><label class="f">Held item <select id="e-item">${itOpts}</select></label>
+   <label class="f">Gender <select id="e-gen"><option value="0">♂ male</option><option value="1">♀ female</option></select></label>
+   <label class="f">Ball <select id="e-ball">${Object.entries(BALLS).map(([k, n]) => `<option value="${k}">${n} Ball</option>`).join('')}</select></label>
+   <label class="f">Friendship <input type="number" id="e-fr" min="0" max="255"></label></div>
+  <div class="row"><label><input type="checkbox" id="e-shiny"> Shiny</label><label><input type="checkbox" id="e-egg"> Egg</label>
+   <button onclick="perfect()">Perfect IVs</button><button onclick="clearEV()">Clear EVs</button></div>
+  <table id="e-stats"></table><div id="e-moves"></div>
+  <div class="row" style="justify-content:flex-end">${EDIT.isNew ? '' : '<button onclick="delMon()" style="margin-right:auto">Remove</button>'}<button onclick="$('#dlg').close()">Cancel</button><button class="primary" onclick="saveMon()">OK</button></div>`;
+  $('#e-sp').value = m.species; $('#e-form').value = m.form || 0; $('#e-nick').value = m.nickname; $('#e-lv').value = m.level; $('#e-nat').value = m.nature % 25;
+  $('#e-item').value = m.item; $('#e-gen').value = m.female ? 1 : 0; $('#e-ball').value = m.ball; $('#e-fr').value = m.friendship; $('#e-shiny').checked = m.shiny; $('#e-egg').checked = m.egg;
+  const sync = () => {
+    const old = m.species; m.species = +$('#e-sp').value; m.form = +$('#e-form').value; m.level = +$('#e-lv').value; m.nature = +$('#e-nat').value;
+    if (m.species !== old && (!m.nicknamed || EDIT.isNew)) $('#e-nick').value = sp(m.species).name;
+    m.nickname = $('#e-nick').value; m.item = +$('#e-item').value; m.female = $('#e-gen').value === '1'; m.ball = +$('#e-ball').value;
+    m.friendship = +$('#e-fr').value; m.shiny = $('#e-shiny').checked; m.egg = $('#e-egg').checked;
+    const av = $('#e-ab').value || 's0';
+    if (av[0] === 's') m.ability_ix = +av.slice(1); else { m.ability_ix = -1; m.ability = +av.slice(1); }
+    m.exp = expFor(m, m.level);
+    drawAb(); drawStats(); drawMoves();
+  };
+  const drawAb = () => {
+    const f = form(m.species, m.form);
+    let h = f.abilities.map((a, k) => `<option value="s${k}" ${k === m.ability_ix ? 'selected' : ''}>${k === 2 ? 'Hidden: ' : ''}${esc(D.abilities[a] || '-')}</option>`).join('');
+    h += '<optgroup label="Any ability">' + Object.entries(D.abilities).sort((a, b) => a[1].localeCompare(b[1])).map(([k, n]) => `<option value="a${k}" ${m.ability_ix < 0 && +k === m.ability ? 'selected' : ''}>${esc(n)}</option>`).join('') + '</optgroup>';
+    $('#e-ab').innerHTML = h;
+    if (m.ability_ix >= 0) m.ability = f.abilities[m.ability_ix] || f.abilities[0];
+  };
+  ['#e-sp','#e-form','#e-nick','#e-lv','#e-nat','#e-item','#e-gen','#e-ball','#e-fr','#e-shiny','#e-egg','#e-ab'].forEach(s => $(s).onchange = sync);
+  drawAb(); drawStats(); drawMoves(mvOpts);
+  $('#dlg').showModal();
+}
+function drawStats() {
+  const m = EDIT.m, s = calcStats(m), f = form(m.species, m.form);
+  const evt = m.evs.reduce((a, b) => a + b, 0);
+  $('#e-stats').innerHTML = `<tr><th></th>${SK.map(k => `<th>${k}</th>`).join('')}</tr>
+   <tr><td class="dim">Base</td>${f.base.map(b => `<td class="dim">${b}</td>`).join('')}</tr>
+   <tr><td>IV</td>${m.ivs.map((v, i) => `<td><input type="number" min="0" max="31" value="${v}" onchange="EDIT.m.ivs[${i}]=+this.value;drawStats()"></td>`).join('')}</tr>
+   <tr><td>EV</td>${m.evs.map((v, i) => `<td><input type="number" min="0" max="${GEN === 7 ? 252 : 255}" value="${v}" onchange="EDIT.m.evs[${i}]=+this.value;drawStats()"></td>`).join('')}</tr>
+   <tr><td>Stat</td>${s.map(v => `<td><b>${v}</b></td>`).join('')}</tr>
+   <tr><td colspan="7" class="${evt > 510 ? 'warn' : 'dim'}">EV total ${evt}/510${GEN === 7 && m.hyper ? ' · hyper trained stats count as 31' : ''}</td></tr>`;
+}
+let MVOPTS = '';
+function drawMoves(opts) {
+  if (opts) MVOPTS = opts; const m = EDIT.m;
+  if (!$('#e-moves').children.length) {
+    $('#e-moves').innerHTML = [0,1,2,3].map(i => `<div class="row"><select id="e-mv${i}">${MVOPTS}</select><label class="dim">PP up <input type="number" id="e-pu${i}" min="0" max="3" style="width:50px"></label></div>`).join('');
+    [0,1,2,3].forEach(i => { $('#e-mv' + i).value = m.moves[i]; $('#e-pu' + i).value = m.ppups[i];
+      $('#e-mv' + i).onchange = e => { m.moves[i] = +e.target.value; };
+      $('#e-pu' + i).onchange = e => { m.ppups[i] = +e.target.value; }; });
+  }
+}
+function perfect() { EDIT.m.ivs = [31,31,31,31,31,31]; drawStats(); }
+function clearEV() { EDIT.m.evs = [0,0,0,0,0,0]; drawStats(); }
+function saveMon() {
+  const {where, i, m} = EDIT;
+  const mv = m.moves.filter(Boolean); m.moves = [0,1,2,3].map(k => mv[k] || 0);
+  if (!m.moves[0]) { alert('A Pokémon needs at least one move.'); return; }
+  if (where === 'p') { S.party[i] = m; S.party = S.party.filter(Boolean); while (S.party.length < 6) S.party.push(null); }
+  else S.boxes[BOX][i] = m;
+  $('#dlg').close(); mark(); render();
+}
+function delMon() {
+  const {where, i} = EDIT;
+  if (where === 'p') { if (S.party.filter(Boolean).length <= 1) { alert('The party needs at least one Pokémon.'); return; } S.party[i] = null; S.party = S.party.filter(Boolean); while (S.party.length < 6) S.party.push(null); }
+  else S.boxes[BOX][i] = null;
+  $('#dlg').close(); mark(); render();
+}
+render(); init();
+</script>
+</body>
+</html>

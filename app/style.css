@@ -222,3 +222,35 @@ body.gba .round { width: 74px; height: 74px; }
 /* tap to walk: the game screen takes taps (the wrap stays click-through in landscape) */
 body.tapwalk #screen { pointer-events: auto; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #cheat-new-code { flex: 1.3; min-height: 44px; font-family: ui-monospace, monospace; font-size: 14px; background: inherit; color: inherit; border: 1px solid #3a4152; border-radius: 10px; padding: 8px; }
+
+/* ---------- Nintendo DS (body.nds): two screens stacked, X/Y buttons, lower screen takes touches ---------- */
+.ds-only { display: none; }
+body.nds .ds-only { display: flex; }
+.badge.nds { background: #8a8f9c; color: #111; }
+body.nds #screen { pointer-events: auto; touch-action: none; }
+body.nds #screen-wrap { z-index: 1; }
+body.nds .face { width: 156px; height: 156px; }
+body.nds .round { width: 54px; height: 54px; font-size: 19px; }
+body.nds .round.x { left: 51px; top: 0; } body.nds .round.y { left: 0; top: 51px; }
+body.nds .round.a { right: 0; top: 51px; left: auto; } body.nds .round.b { left: 51px; bottom: 0; top: auto; }
+body.nds .dpad, body.nds .stick { width: 138px; height: 138px; }
+body.nds .dpad-h { top: 46px; height: 46px; } body.nds .dpad-v { left: 46px; width: 46px; }
+body.nds .shoulder { height: 38px; }
+body.nds .pill { height: 30px; }
+body.nds .pad { padding-top: 2px; }
+@media (orientation: landscape) and (max-height: 600px) {
+  body.nds .face { width: 132px; height: 132px; }
+  body.nds .round { width: 46px; height: 46px; font-size: 16px; }
+  body.nds .round.x { left: 43px; } body.nds .round.y { top: 43px; } body.nds .round.a { top: 43px; } body.nds .round.b { left: 43px; }
+  body.nds .dpad, body.nds .stick { width: 120px; height: 120px; }
+  body.nds .dpad-h { top: 40px; height: 40px; } body.nds .dpad-v { left: 40px; width: 40px; }
+}
+
+/* DS landscape: the other screen as a small picture (tap it, or ⇅, to swap) */
+.pip { position: fixed; right: calc(var(--safe-r) + 8px); top: 50px; width: 136px; height: 102px; border: 2px solid #3a4152; border-radius: 6px;
+  image-rendering: pixelated; pointer-events: auto; z-index: 3; opacity: 0.92; background: #000; }
+.swap-btn { position: fixed; right: calc(var(--safe-r) + 148px); top: 50px; z-index: 3; pointer-events: auto; padding: 6px 10px; font-size: 18px; border-radius: 10px; background: #1a1d26; }
+@media (orientation: landscape) and (max-height: 600px) {
+  body.nds .shoulder[data-key="256"] { width: calc(var(--safe-r) + 150px); }
+  body.nds .main-controls { transform: translateY(-25%); }
+}

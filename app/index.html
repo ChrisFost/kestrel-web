@@ -31,7 +31,7 @@
   <div id="games" class="games"></div>
   <div id="empty" class="empty hidden">
     <p>No games yet.</p>
-    <p class="small">Tap <b>Find my games</b> and Kestrel sets everything up, including Kestrel Blue from your own Pokémon Blue. Or tap <b>Add game</b> for any single .gb, .gbc, .gba or .zip file.</p>
+    <p class="small">Tap <b>Find my games</b> and Kestrel sets everything up, including Kestrel Blue from your own Pokémon Blue. Or tap <b>Add game</b> for any single .gb, .gbc, .gba, .nds or .zip file.</p>
   </div>
   <div class="bottombar">
     <label class="big-btn">
@@ -51,6 +51,8 @@
   <div id="screen-wrap">
     <canvas id="screen" width="240" height="160"></canvas>
     <canvas id="overlay" width="640" height="576"></canvas>
+    <canvas id="pip" class="pip hidden" width="256" height="192" title="Tap to swap screens"></canvas>
+    <button id="btn-swap" class="swap-btn hidden" aria-label="Swap DS screens">⇅</button>
     <div id="toast" class="toast hidden"></div>
     <div id="link-badge" class="link-badge hidden">LINK</div>
     <button id="btn-type" class="type-btn hidden">⌨︎ Type name</button>
@@ -66,6 +68,8 @@
       <div id="dpad" class="dpad"><div class="dpad-h"></div><div class="dpad-v"></div></div>
       <div id="stick" class="stick hidden"><div class="stick-ring"><i class="up"></i><i class="down"></i><i class="left"></i><i class="right"></i></div><div class="stick-knob"></div></div>
       <div class="face">
+        <div class="btn round x ds-only" data-key="1024">X</div>
+        <div class="btn round y ds-only" data-key="2048">Y</div>
         <div class="btn round b" data-key="2">B</div>
         <div class="btn round a" data-key="1">A</div>
       </div>
