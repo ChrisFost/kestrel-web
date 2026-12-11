@@ -31,7 +31,7 @@
   <div id="games" class="games"></div>
   <div id="empty" class="empty hidden">
     <p>No games yet.</p>
-    <p class="small">Tap <b>Find my games</b> and Kestrel sets everything up, including Kestrel Blue from your own Pokémon Blue. Or tap <b>Add game</b> for any single .gb, .gbc, .gba, .nds or .zip file.</p>
+    <p class="small">Tap <b>Find my games</b> and Kestrel sets everything up, including Kestrel Blue from your own Pokémon Blue. Or tap <b>Add game</b> for any single .gb, .gbc, .gba, .nds, .3ds or .zip file.</p>
   </div>
   <div class="bottombar">
     <label class="big-btn">
@@ -240,6 +240,13 @@
   <div class="row">
     <label class="btn-like">Choose BIOS…<input id="file-bios" type="file" hidden></label>
     <button data-act="clear-bios">Clear</button>
+  </div>
+  <label class="field">3DS keys (aes_keys.txt from your own 3DS or emulator; stays on this phone)
+    <span class="small" id="ctrkeys-status">Not set: encrypted 3DS games can't start.</span>
+  </label>
+  <div class="row">
+    <label class="btn-like">Choose keys file…<input id="file-ctrkeys" type="file" hidden></label>
+    <button data-act="clear-ctrkeys">Clear</button>
   </div>
   <div class="row">
     <button data-act="backup">Back up all saves</button>
