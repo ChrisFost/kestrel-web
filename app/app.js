@@ -323,7 +323,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v44 (Dec 10)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v45 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1363,7 +1363,7 @@ $('#btn-settings').addEventListener('click', async () => {
 $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.value.trim()));
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
-$('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk on: tap where you want to go' : 'Tap to walk off'); });
+$('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk and select on' : 'Tap to walk and select off'); });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1395,7 +1395,7 @@ const TapWalk = {
       const r = e.currentTarget.getBoundingClientRect();
       const x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
       const msg = Core.m.UTF8ToString(Core.m._k_walk_tap(x, y));
-      if (msg) toast(msg, 1600);
+      if (msg) toast(msg, /^Tap again/.test(msg) ? 2600 : 1600);
       this.was = !!Core.m._k_walk_active();
     });
   },
@@ -1415,7 +1415,7 @@ const TapWalk = {
       }
     } else if (this.was) {
       const why = Core.m.UTF8ToString(Core.m._k_walk_status());
-      if (why && !/pressed a button/.test(why)) toast(why, 1400);
+      if (why && !/pressed a button/.test(why)) toast(why, /^Tap again/.test(why) ? 2600 : 1400);
     }
     this.was = act;
   },

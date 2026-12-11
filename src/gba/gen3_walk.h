@@ -25,17 +25,35 @@ public:
     enum { kA = 1, kB = 2, kRight = 16, kLeft = 32, kUp = 64, kDown = 128 };
 
     template <class M> bool attach(M& m) {
-        ok_ = false; active_ = false; status = "";
+        ok_ = false; active_ = false; status = ""; pend_ = Pend{}; F = Fns{};
         char code[5] = {0};
         for (int i = 0; i < 4; i++) code[i] = (char)m.peek8(0x080000AC + i);
         const Addr* found = nullptr;
         for (const Addr& a : kAddrs) if (!memcmp(a.code, code, 4)) found = &a;
         if (!found) return false;
         A = *found; ok_ = true;
+        int rev = m.peek8(0x080000BC);
+        for (const Fns& f : kFns) if (!memcmp(f.code, code, 4) && f.rev == rev) F = f;
         return true;
+    }
+
+    // One tap on the game screen (pixel sx, sy on the 240x160 screen). On the map it walks there, or
+    // does the "tap again" action that the last walk offered (leave, Cut, Surf...). In a menu, a battle
+    // or the Fly map it moves the game's own cursor to the option tapped and presses A. In text it
+    // presses A. Returns "" when something started, else a short message for the player.
+    template <class M> std::string tap(M& m, int sx, int sy) {
+        if (!ok_) return start(m, sx, sy);
+        uint32_t cb2 = r32(m, A.main + 4) & ~1u;
+        if (F.fly && cb2 == F.fly && A.regmap) return fly_tap(m, sx, sy);
+        if (F.battle && cb2 == F.battle) return battle_tap(m, sx, sy);
+        if ((m.peek8(A.main + A.in_battle_off) >> 1) & 1) return "Use the buttons on this screen";
+        if (F.ovw && cb2 != F.ovw) return "Use the buttons on this screen";
+        if (m.peek8(A.lock)) return field_menu_tap(m, sx, sy);
+        return start(m, sx, sy);
     }
     bool supported() const { return ok_; }
     bool active() const { return active_; }
+    bool walking_path() const { return active_ && mode_ == WALK; }
     void cancel(const char* why = "") { if (active_) status = why; active_ = false; }
     std::string status;          // why the last walk ended (empty = arrived)
     int target_x = -1, target_y = -1; // target cell on screen (top-left pixel), for a marker
@@ -50,22 +68,37 @@ public:
         // player and its scroll (gTotalCameraPixelOffset) is a multiple of 16 whenever he stands still.
         int wx, wy; drawn_world(m, s, wx, wy);
         gx_ = floordiv(wx + sx - pxs, 16); gy_ = floordiv(wy + sy - pys, 16); layout_ = s.layout;
-        if (gx_ == s.px && gy_ == s.py && s.px == s.qx && s.py == s.qy) return "That's where you are";
-        active_ = true; status.clear(); stuck_ = 0; settle_ = 0; overshoot_ = 0; was_at_end_ = false; last_x_ = -1; last_y_ = -1; plan_.clear(); face_ = 0; face_frames_ = 0; fails_ = 0;
+        bool still = s.px == s.qx && s.py == s.qy;
+        // second tap: do what the hint offered
+        if (pend_.act && still && pend_.layout == s.layout && pend_.px == s.px && pend_.py == s.py) {
+            for (int i = 0; i < pend_.n; i++) if (pend_.cx[i] == gx_ && pend_.cy[i] == gy_) return run_pending(m, s);
+        }
+        pend_ = Pend{};
+        if (gx_ == s.px && gy_ == s.py && still) {
+            act_ = 0; act_x_ = act_y_ = -1;
+            if (offer(m, s)) return status;
+            return "That's where you are";
+        }
+        active_ = true; mode_ = WALK; status.clear(); stuck_ = 0; settle_ = 0; overshoot_ = 0; was_at_end_ = false; last_x_ = -1; last_y_ = -1; plan_.clear(); face_ = 0; face_frames_ = 0; fails_ = 0;
         if (!plan(m, s)) { active_ = false; return status.empty() ? "Can't get there from here" : status; }
-        if (end_x_ == s.px && end_y_ == s.py && !face_after_) { active_ = false; return "Can't get any closer from here"; }
+        if (end_x_ == s.px && end_y_ == s.py && !face_after_) {
+            active_ = false;
+            if (offer(m, s)) return status;
+            return "Can't get any closer from here";
+        }
         return "";
     }
 
     template <class M> uint16_t keys(M& m, uint16_t user) {
         if (!active_) return user;
         if (user) { cancel("Stopped: you pressed a button"); return user; }
+        if (mode_ != WALK) return macro_keys(m);
         if (!free_to_walk(m)) { cancel("Stopped for a menu, text or battle"); return 0; }
         Snap s;
         if (!snap(m, s) || s.layout != layout_) { cancel(""); return 0; } // walked through a door / onto the next map
         { int pxs, pys, wx, wy; player_screen(m, s, pxs, pys); drawn_world(m, s, wx, wy); target_x = pxs + gx_ * 16 - wx; target_y = pys + gy_ * 16 - wy; }
         if (face_) { // standing next to the thing tapped: turn to it
-            if (++face_frames_ > 3 || s.facing == face_dir_) { active_ = false; status.clear(); return 0; }
+            if (++face_frames_ > 3 || s.facing == face_dir_) { active_ = false; status.clear(); Snap t; if (snap(m, t)) offer(m, t); return 0; }
             return face_;
         }
         if (s.px != last_x_ || s.py != last_y_) { last_x_ = s.px; last_y_ = s.py; stuck_ = 0; if (!plan(m, s)) { active_ = false; return 0; } }
@@ -78,7 +111,7 @@ public:
             was_at_end_ = true;
             if (++settle_ < 8) return 0;
             if (face_after_) { face_ = face_after_; face_dir_ = face_dir_after_; face_frames_ = 0; return face_; }
-            active_ = false; status.clear(); return 0;
+            active_ = false; status.clear(); offer(m, s); return 0;
         }
         settle_ = 0;
         if (was_at_end_) { was_at_end_ = false; if (++overshoot_ > 3) { cancel("Overshot the spot"); return 0; } }
@@ -105,14 +138,31 @@ private:
         char code[5];
         uint32_t objs, avatar, vmap, header, main, lock, sprites, camy, camx;
         int in_battle_off; bool frlg;
+        // battle cursors + controller funcs, menu.c sMenu + sYesNoWindowId, gWindows, sRegionMap (Emerald)
+        uint32_t actcur, movcur, ctrl, smenu, windows, regmap;
+    };
+    // ROM functions differ per revision: main callbacks and the player's battle input handlers
+    struct Fns { char code[5]; int rev; uint32_t ovw, battle, fly, act, mov; };
+    static constexpr Fns kFns[11] = {
+        {"BPEE", 0, 0x08085E5C, 0x08038420, 0x081248D4, 0x08057588, 0x08057BFC},
+        {"BPRE", 0, 0x080565B4, 0x08011100, 0, 0x0802E438, 0x0802EA10},
+        {"BPRE", 1, 0x080565C8, 0x08011114, 0, 0x0802E44C, 0x0802EA24},
+        {"BPGE", 0, 0x080565B4, 0x08011100, 0, 0x0802E438, 0x0802EA10},
+        {"BPGE", 1, 0x080565C8, 0x08011114, 0, 0x0802E44C, 0x0802EA24},
+        {"AXVE", 0, 0x080543A4, 0x0800F808, 0, 0x0802C098, 0x0802C68C},
+        {"AXVE", 1, 0x080543C4, 0x0800F808, 0, 0x0802C098, 0x0802C68C},
+        {"AXVE", 2, 0x080543C4, 0x0800F808, 0, 0x0802C098, 0x0802C68C},
+        {"AXPE", 0, 0x080543A8, 0x0800F808, 0, 0x0802C098, 0x0802C68C},
+        {"AXPE", 1, 0x080543C8, 0x0800F808, 0, 0x0802C098, 0x0802C68C},
+        {"AXPE", 2, 0x080543C8, 0x0800F808, 0, 0x0802C098, 0x0802C68C},
     };
     // US releases (all revisions share these RAM addresses). From pret pokeruby/pokefirered/pokeemerald symbols.
     static constexpr Addr kAddrs[5] = {
-        {"BPEE", 0x02037350, 0x02037590, 0x03005DC0, 0x02037318, 0x030022C0, 0x03000F2C, 0x02020630, 0x03005DE8, 0x03005DEC, 0x439, false},
-        {"BPRE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x03005068, 0x0300506C, 0x439, true},
-        {"BPGE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x03005068, 0x0300506C, 0x439, true},
-        {"AXVE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x03004898, 0x0300489C, 0x43D, false},
-        {"AXPE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x03004898, 0x0300489C, 0x43D, false},
+        {"BPEE", 0x02037350, 0x02037590, 0x03005DC0, 0x02037318, 0x030022C0, 0x03000F2C, 0x02020630, 0x03005DE8, 0x03005DEC, 0x439, false, 0x020244AC, 0x020244B0, 0x03005D60, 0x0203CD90, 0x02020004, 0x0203A144},
+        {"BPRE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x03005068, 0x0300506C, 0x439, true, 0x02023FF8, 0x02023FFC, 0x03004FE0, 0x0203ADE4, 0x020204B4, 0},
+        {"BPGE", 0x02036E38, 0x02037078, 0x03005040, 0x02036DFC, 0x030030F0, 0x03000F9C, 0x0202063C, 0x03005068, 0x0300506C, 0x439, true, 0x02023FF8, 0x02023FFC, 0x03004FE0, 0x0203ADE4, 0x020204B4, 0},
+        {"AXVE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x03004898, 0x0300489C, 0x43D, false, 0x02024E60, 0x02024E64, 0x03004330, 0, 0, 0},
+        {"AXPE", 0x030048A0, 0x0202E858, 0x03004870, 0x0202E828, 0x03001770, 0x030006A4, 0x02020004, 0x03004898, 0x0300489C, 0x43D, false, 0x02024E60, 0x02024E64, 0x03004330, 0, 0, 0},
     };
     enum { DIR_S = 1, DIR_N = 2, DIR_W = 3, DIR_E = 4 };
     static constexpr int kOff = 7; // MAP_OFFSET: the grid has a 7-cell border around the map
@@ -132,6 +182,294 @@ private:
     int last_x_ = -1, last_y_ = -1, stuck_ = 0, fails_ = 0, settle_ = 0, overshoot_ = 0; bool was_at_end_ = false;
     uint16_t face_ = 0, face_after_ = 0; int face_dir_ = 0, face_dir_after_ = 0, face_frames_ = 0;
     std::vector<int> plan_;
+
+    // ---- "tap again" actions, menus, battles ----
+    enum Act { NONE = 0, EXIT, CUT, SMASH, STRENGTH, SURF, WATERFALL, DIVE, SURFACE, TALK, READ, PICKUP };
+    enum Mode { WALK, PRESS, HOLD, AHOLD, SETTLE, CURSOR };
+    struct Pend { int act = 0, dir = 0, n = 0, px = -1, py = -1; uint32_t layout = 0; int cx[3] = {0, 0, 0}, cy[3] = {0, 0, 0}; };
+    Fns F{};
+    Pend pend_;
+    int act_ = 0, act_x_ = -1, act_y_ = -1;           // what the walk is heading for (set by plan)
+    Mode mode_ = WALK;
+    int mframe_ = 0, press_left_ = 0, mpress_ = 0, munlock_ = 0, wait_ = 0, hold_act_ = 0, hold_max_ = 0;
+    uint16_t pre_face_ = 0, hold_ = 0, key_ = 0, first_ = 0;
+    bool after_strength_ = false;
+    uint32_t strength_layout_ = 0;
+    int push_obj_ = -1, push_x_ = 0, push_y_ = 0, settle_n_ = 0;
+    // closed-loop cursor: one byte (list/grid with cols) or two u16 (x, y)
+    bool cur_xy_ = false, cur_finish_a_ = true, cur_fallback_a_ = false;
+    uint32_t cur_a_ = 0, cur_b_ = 0;
+    int cur_t_ = 0, cur_ty_ = 0, cur_cols_ = 1, cur_phase_ = 0, cur_frames_ = 0, cur_presses_ = 0, cur_last_ = 0, cur_last_y_ = 0;
+    bool cur_bx_ = false, cur_by_ = false; uint16_t cur_key_ = 0; std::string cur_hint_;
+
+    static uint16_t dkey(int d) { return d == DIR_E ? kRight : d == DIR_W ? kLeft : d == DIR_S ? kDown : d == DIR_N ? kUp : 0; }
+    static int arrow_dir(int b) { return b == 0x62 ? DIR_E : b == 0x63 ? DIR_W : b == 0x64 ? DIR_N : (b == 0x65 || b == 0x6D) ? DIR_S : 0; }
+    bool surfable(int b) const {
+        if (b >= 0x50 && b <= 0x53) return true;
+        if (A.frlg) return b == 0x10 || b == 0x11 || b == 0x12 || b == 0x13 || b == 0x15 || b == 0x16 || b == 0x1B;
+        return (b >= 0x10 && b <= 0x15) || b == 0x19 || b == 0x22 || b == 0x2A || b == 0x6C || b == 0x6D;
+    }
+    bool diveable(int b) const { return !A.frlg && (b == 0x11 || b == 0x12 || b == 0x14); }
+    static const char* verb(int a, bool pushed) {
+        switch (a) {
+        case EXIT: return "Tap again to leave";
+        case CUT: return "Tap again to use Cut";
+        case SMASH: return "Tap again to use Rock Smash";
+        case STRENGTH: return pushed ? "Tap again to push" : "Tap again to use Strength";
+        case SURF: return "Tap again to Surf";
+        case WATERFALL: return "Tap again to use Waterfall";
+        case DIVE: return "Tap again to Dive";
+        case SURFACE: return "Tap again to surface";
+        case TALK: return "Tap again to talk";
+        case READ: return "Tap again to read";
+        case PICKUP: return "Tap again to pick it up";
+        }
+        return "";
+    }
+    template <class M> int behav_at(M& m, const Snap& s, int x, int y) const {
+        if (x < 0 || y < 0 || x >= s.w || y >= s.h) return 0;
+        int id = r16(m, s.grid + (y * s.w + x) * 2) & 0x3FF;
+        if (id == 0x3FF) return 0;
+        const int prim = A.frlg ? 640 : 512; int k = id < prim ? 0 : 1, j = id < prim ? id : id - prim;
+        uint32_t ts = r32(m, s.layout + 16 + k * 4); if (!rom_ptr(ts)) return 0;
+        uint32_t at = r32(m, ts + (A.frlg ? 0x14 : 0x10)); if (!rom_ptr(at)) return 0;
+        return A.frlg ? (int)(r32(m, at + j * 4) & 0x1FF) : (r16(m, at + j * 2) & 0xFF);
+    }
+    template <class M> bool warp_at(M& m, int x, int y) const {
+        uint32_t ev = r32(m, A.header + 4); if (!rom_ptr(ev)) return false;
+        int nw = m.peek8(ev + 1); uint32_t wl = r32(m, ev + 8);
+        if (nw >= 64 || !rom_ptr(wl)) return false;
+        for (int i = 0; i < nw; i++) if ((int16_t)r16(m, wl + i * 8) + kOff == x && (int16_t)r16(m, wl + i * 8 + 2) + kOff == y) return true;
+        return false;
+    }
+    template <class M> int obj_at(M& m, int x, int y) const {
+        int me = m.peek8(A.avatar + 5);
+        for (int k = 0; k < 16; k++) {
+            if (k == me) continue;
+            uint32_t o = A.objs + k * 0x24;
+            if ((m.peek8(o) & 1) && (int16_t)r16(m, o + 0x10) == x && (int16_t)r16(m, o + 0x12) == y) return k;
+        }
+        return -1;
+    }
+    // a person, item ball, tree, rock or boulder on that cell, or a sign (hidden items are never shown)
+    template <class M> int thing_at(M& m, const Snap& s, int x, int y) const {
+        (void)s;
+        int k = obj_at(m, x, y);
+        if (k >= 0) {
+            int gfx = m.peek8(A.objs + k * 0x24 + 5);
+            int tree = A.frlg ? 95 : 82, rock = A.frlg ? 96 : 86, boulder = A.frlg ? 97 : 87, ball = A.frlg ? 92 : 59;
+            return gfx == tree ? CUT : gfx == rock ? SMASH : gfx == boulder ? STRENGTH : gfx == ball ? PICKUP : TALK;
+        }
+        uint32_t ev = r32(m, A.header + 4); if (!rom_ptr(ev)) return 0;
+        int nb = m.peek8(ev + 3); uint32_t bl = r32(m, ev + 0x10);
+        if (nb >= 128 || !rom_ptr(bl)) return 0;
+        for (int i = 0; i < nb; i++) {
+            uint32_t b = bl + i * 12;
+            if ((int16_t)r16(m, b) + kOff == x && (int16_t)r16(m, b + 2) + kOff == y && m.peek8(b + 5) < 5) return READ;
+        }
+        return 0;
+    }
+    // After a walk (or a tap on the player): if there's something to do right here, remember it and say so.
+    template <class M> bool offer(M& m, const Snap& s) {
+        pend_ = Pend{};
+        int act = act_, tx = act_x_, ty = act_y_, dir = 0;
+        if (act) {
+            int ddx = tx - s.px, ddy = ty - s.py, md = std::abs(ddx) + std::abs(ddy);
+            dir = ddx > 0 ? DIR_E : ddx < 0 ? DIR_W : ddy > 0 ? DIR_S : DIR_N;
+            bool counter = md == 2 && (ddx == 0 || ddy == 0) && behav_at(m, s, s.px + ddx / 2, s.py + ddy / 2) == 0x80;
+            if (!(md == 1 || counter)) act = 0;
+        }
+        if (!act) {
+            int b = behav_at(m, s, s.px, s.py);
+            if (warp_at(m, s.px, s.py)) { act = EXIT; dir = arrow_dir(b); if (!dir) dir = DIR_S; }
+            else if (s.surfing && diveable(b)) { act = DIVE; }
+            else if (gx_ == s.px && gy_ == s.py && m.peek8(A.header + 0x17) == 5 && !A.frlg) { act = SURFACE; }
+            static const int DXs[5] = {0, 0, 0, -1, 1}, DYs[5] = {0, 1, -1, 0, 0};
+            tx = s.px + DXs[dir]; ty = s.py + DYs[dir];
+        }
+        if (!act) return false;
+        pend_.act = act; pend_.dir = dir; pend_.layout = s.layout; pend_.px = s.px; pend_.py = s.py;
+        auto add = [&](int x, int y) { for (int i = 0; i < pend_.n; i++) if (pend_.cx[i] == x && pend_.cy[i] == y) return; if (pend_.n < 3) { pend_.cx[pend_.n] = x; pend_.cy[pend_.n] = y; pend_.n++; } };
+        add(gx_, gy_); add(tx, ty); add(s.px, s.py);
+        status = verb(act, strength_layout_ == s.layout);
+        return true;
+    }
+    template <class M> std::string run_pending(M& m, const Snap& s) {
+        Pend p = pend_; pend_ = Pend{};
+        active_ = true; status.clear(); mframe_ = 0; press_left_ = 0; mpress_ = 0; munlock_ = 0; wait_ = 0; after_strength_ = false;
+        layout_ = s.layout;
+        uint16_t dk = dkey(p.dir);
+        pre_face_ = (p.dir && p.act != EXIT && s.facing != p.dir) ? dk : 0;
+        switch (p.act) {
+        case EXIT: mode_ = HOLD; hold_ = dk; hold_act_ = EXIT; hold_max_ = 60; break;
+        case STRENGTH: {
+            static const int DXs[5] = {0, 0, 0, -1, 1}, DYs[5] = {0, 1, -1, 0, 0};
+            push_x_ = s.px + DXs[p.dir]; push_y_ = s.py + DYs[p.dir]; push_obj_ = obj_at(m, push_x_, push_y_);
+            mode_ = HOLD; hold_ = dk; hold_act_ = STRENGTH; hold_max_ = 24; pre_face_ = 0; break; }
+        case SURFACE: mode_ = AHOLD; first_ = kB; break;
+        case TALK: case READ: case PICKUP: mode_ = PRESS; key_ = kA; break;
+        default: mode_ = AHOLD; first_ = kA; break;
+        }
+        return "";
+    }
+    void begin_cursor(uint32_t a, int cols, int t, bool finish_a, bool fallback_a) {
+        active_ = true; status.clear(); mode_ = CURSOR; pre_face_ = 0; mframe_ = 0;
+        cur_xy_ = false; cur_a_ = a; cur_cols_ = cols < 1 ? 1 : cols; cur_t_ = t; cur_finish_a_ = finish_a; cur_fallback_a_ = fallback_a;
+        cur_phase_ = 0; cur_frames_ = 0; cur_presses_ = 0; cur_hint_.clear(); cur_bx_ = cur_by_ = false;
+    }
+    void press_now(uint16_t k) { active_ = true; status.clear(); mode_ = PRESS; key_ = k; mframe_ = 0; pre_face_ = 0; }
+    template <class M> uint16_t macro_keys(M& m) {
+        mframe_++;
+        if (pre_face_) { if (mframe_ <= 2) return pre_face_; if (mframe_ <= 8) return 0; pre_face_ = 0; mframe_ = 1; }
+        switch (mode_) {
+        case PRESS:
+            if (mframe_ <= 3) return key_;
+            active_ = false; return 0;
+        case HOLD: {
+            Snap s; bool ok = snap(m, s);
+            if (hold_act_ == EXIT) {
+                if (!ok || s.layout != layout_) { active_ = false; status.clear(); return 0; }
+                if (mframe_ > hold_max_) { cancel("Can't leave this way"); return 0; }
+                return hold_;
+            }
+            if (push_obj_ >= 0) {
+                uint32_t o = A.objs + push_obj_ * 0x24;
+                if ((int16_t)r16(m, o + 0x10) != push_x_ || (int16_t)r16(m, o + 0x12) != push_y_) {
+                    strength_layout_ = layout_; push_x_ = (int16_t)r16(m, o + 0x10); push_y_ = (int16_t)r16(m, o + 0x12);
+                    mode_ = SETTLE; mframe_ = 0; settle_n_ = 0; return 0;
+                }
+            }
+            if (mframe_ > hold_max_) { mode_ = AHOLD; first_ = kA; mframe_ = 0; mpress_ = 0; after_strength_ = true; return 0; }
+            return hold_;
+        }
+        case SETTLE: { // wait for the boulder push to finish, then offer the next push
+            Snap s;
+            if (snap(m, s) && free_to_walk(m) && s.px == s.qx && s.py == s.qy) { if (++settle_n_ > 6) {
+                active_ = false; act_ = STRENGTH; act_x_ = push_x_; act_y_ = push_y_; gx_ = push_x_; gy_ = push_y_;
+                if (!offer(m, s)) status.clear();
+                return 0; } }
+            else settle_n_ = 0;
+            if (mframe_ > 120) { active_ = false; status.clear(); }
+            return 0;
+        }
+        case AHOLD: {
+            if (press_left_ > 0) { press_left_--; return key_; }
+            if (mpress_ == 0) { mpress_ = 1; key_ = first_; press_left_ = 2; wait_ = 0; munlock_ = 0; return key_; }
+            wait_++;
+            if (!m.peek8(A.lock)) {
+                if (++munlock_ > 24) {
+                    active_ = false; status.clear();
+                    if (after_strength_) { // Strength is on now: offer the push
+                        strength_layout_ = layout_; Snap s;
+                        if (snap(m, s) && push_obj_ >= 0) { act_ = STRENGTH; act_x_ = push_x_; act_y_ = push_y_; gx_ = push_x_; gy_ = push_y_; offer(m, s); }
+                    }
+                }
+                return 0;
+            }
+            munlock_ = 0;
+            // text and the Yes/No (YES is the default) both take A
+            if (wait_ >= 30 && mpress_ < 8) { mpress_++; key_ = kA; press_left_ = 2; wait_ = 0; return key_; }
+            if (mframe_ > 900) { active_ = false; status.clear(); }
+            return 0;
+        }
+        case CURSOR: return cursor_keys(m);
+        default: active_ = false; return 0;
+        }
+    }
+    template <class M> uint16_t cursor_keys(M& m) {
+        int v = cur_xy_ ? r16(m, cur_a_) : (int8_t)m.peek8(cur_a_), vy = cur_xy_ ? r16(m, cur_b_) : 0;
+        if (cur_phase_ == 1) { // pressing
+            if (++cur_frames_ <= 2) return cur_key_;
+            cur_phase_ = 2; cur_frames_ = 0; return 0;
+        }
+        if (cur_phase_ == 2) { // waiting for the cursor to move
+            ++cur_frames_;
+            bool moved = v != cur_last_ || vy != cur_last_y_;
+            if (!moved && cur_frames_ < 18) return 0;
+            if (moved && cur_frames_ < 3) return 0;
+            if (!moved) {
+                if (cur_xy_) { if (cur_key_ == kLeft || cur_key_ == kRight) cur_bx_ = true; else cur_by_ = true; }
+                else if (cur_fallback_a_) { press_now(kA); return 0; }
+                else { cancel("That option isn't there"); return 0; }
+            }
+            cur_phase_ = 0;
+            return 0;
+        }
+        // decide
+        bool there;
+        uint16_t k = 0;
+        if (cur_xy_) {
+            bool okx = v == cur_t_ || cur_bx_, oky = vy == cur_ty_ || cur_by_;
+            there = okx && oky;
+            if (!oky) k = cur_ty_ > vy ? kDown : kUp; else if (!okx) k = cur_t_ > v ? kRight : kLeft;
+        } else {
+            int cc = v % cur_cols_, cr = v / cur_cols_, tc = cur_t_ % cur_cols_, tr = cur_t_ / cur_cols_;
+            there = v == cur_t_;
+            if (cr != tr) k = tr > cr ? kDown : kUp; else k = tc > cc ? kRight : kLeft;
+        }
+        if (there) {
+            if (cur_finish_a_) { press_now(kA); return 0; }
+            active_ = false; status = cur_hint_; return 0;
+        }
+        if (++cur_presses_ > 24) { cancel("Couldn't reach that option"); return 0; }
+        cur_key_ = k; cur_phase_ = 1; cur_frames_ = 1; cur_last_ = v; cur_last_y_ = vy;
+        return k;
+    }
+    // Battle: the action menu (FIGHT BAG / POKéMON RUN) and the move menu, else A for the text.
+    template <class M> std::string battle_tap(M& m, int sx, int sy) {
+        if (active_) cancel("");
+        for (int b = 0; b < 4; b += 2) {
+            uint32_t f = r32(m, A.ctrl + b * 4) & ~1u;
+            if (F.act && f == F.act) {
+                if (sx < 128 || sy < 112) return "Tap FIGHT, BAG, POKéMON or RUN";
+                begin_cursor(A.actcur + b, 2, (sy < 136 ? 0 : 2) + (sx < 184 ? 0 : 1), true, false); return "";
+            }
+            if (F.mov && f == F.mov) {
+                if (sx >= 160 || sy < 112) return "Tap a move";
+                begin_cursor(A.movcur + b, 2, (sy < 136 ? 0 : 2) + (sx < 84 ? 0 : 1), true, false); return "";
+            }
+        }
+        if (sx >= 200 && sy >= 64 && sy < 112) return "Use A and B here"; // a Yes/No box
+        press_now(kA); return "";
+    }
+    // Field: start menu, Yes/No and the other script menus (menu.c sMenu), else A for the text.
+    template <class M> std::string field_menu_tap(M& m, int sx, int sy) {
+        if (active_) cancel("");
+        if (A.smenu) {
+            int wid = m.peek8(A.smenu + 5);
+            if (wid < 32) {
+                uint32_t w = A.windows + wid * 12;
+                if (m.peek8(w) != 0xFF && r32(m, w + 8)) {
+                    int L = m.peek8(w + 1) * 8, T = m.peek8(w + 2) * 8, Wd = m.peek8(w + 3) * 8, H = m.peek8(w + 4) * 8;
+                    int left = m.peek8(A.smenu), top = m.peek8(A.smenu + 1);
+                    int mn = (int8_t)m.peek8(A.smenu + 3), mx = (int8_t)m.peek8(A.smenu + 4), cur = (int8_t)m.peek8(A.smenu + 2);
+                    int ow = m.peek8(A.smenu + 7), oh = m.peek8(A.smenu + 8), cols = m.peek8(A.smenu + 9);
+                    if (cols < 1) cols = 1; if (oh < 8) oh = 16;
+                    if (Wd > 0 && H > 0 && mx >= mn && cur >= mn && cur <= mx) {
+                        if (sx >= L - 8 && sx < L + Wd + 8 && sy >= T - 8 && sy < T + H + 8) {
+                            int row = (sy - T - top) / oh; if (sy - T - top < 0) row = 0;
+                            int col = cols > 1 && ow ? (sx - L - left) / ow : 0; col = std::max(0, std::min(cols - 1, col));
+                            int t = std::max(mn, std::min(mx, row * cols + col));
+                            begin_cursor(A.smenu + 2, cols, t, true, true); return "";
+                        }
+                        return "Tap an option in the menu";
+                    }
+                }
+            }
+        }
+        press_now(kA); return "";
+    }
+    // Fly map (Emerald): first tap moves the cursor there, a tap on the cursor's square flies.
+    template <class M> std::string fly_tap(M& m, int sx, int sy) {
+        if (active_) cancel("");
+        uint32_t rm = r32(m, A.regmap);
+        if (rm < 0x02000000 || rm >= 0x02040000) { press_now(kA); return ""; }
+        int tx = sx / 8, ty = sy / 8, cx = r16(m, rm + 0x54), cy = r16(m, rm + 0x56);
+        if (std::abs(tx - cx) <= 0 && std::abs(ty - cy) <= 0) { press_now(kA); return ""; }
+        begin_cursor(rm + 0x54, 1, tx, false, false);
+        cur_xy_ = true; cur_b_ = rm + 0x56; cur_ty_ = ty; cur_hint_ = "Tap again to fly here";
+        return "";
+    }
 
     static int floordiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
     template <class M> static uint16_t r16(M& m, uint32_t a) { return m.peek8(a) | m.peek8(a + 1) << 8; }
@@ -256,6 +594,9 @@ private:
         int s0 = st(start, s.elev, s.surfing ? 1 : 0);
         prev[s0] = -1; q.push_back(s0);
         bool goal_free = !(g[goal] & 0x0C00) && !occ[goal] && (g[goal] & 0x3FF) != 0x3FF;
+        // what was tapped: water to Surf on, a waterfall to climb (only while surfing)
+        bool want_surf = !s.surfing && surfable(B(goal)) && B(goal) != 0x13;
+        bool want_fall = s.surfing && B(goal) == 0x13;
         // Search everything reachable, then go to the tapped tile, or if it can't be stood on (a person,
         // a sign, a roof, a cliff top) to the reachable tile closest to it (fewest steps on a tie).
         std::vector<int> dist(n * 32, -1); dist[s0] = 0;
@@ -263,9 +604,11 @@ private:
         while (!q.empty()) {
             int u = q.front(); q.pop_front();
             int c = u / 32, e = (u / 2) & 15, sf = u & 1;
+            bool stop_here = c != start && c != goal && warp[c]; // an exit mat: may end here, never walk on
             {   int md = std::abs(c % s.w - gx_) + std::abs(c / s.w - gy_);
                 if (md < best_d || (md == best_d && dist[u] < best_steps)) { best_d = md; best_steps = dist[u]; found = u; } }
             int cx = c % s.w, cy = c / s.w;
+            if (stop_here) continue;
             for (int d = 1; d <= 4; d++) {
                 int nx = cx + DXs[d], ny = cy + DYs[d];
                 if (!inside(nx, ny)) continue;
@@ -277,7 +620,8 @@ private:
                     if (inside(jx, jy)) { int ji = jy * s.w + jx; if (!(g[ji] & 0x0C00) && !occ[ji]) { land = ji; int te = g[ji] >> 12; if (te != 15) le = te; } }
                 } else {
                     if ((g[ni] & 0x0C00) || occ[ni] || (g[ni] & 0x3FF) == 0x3FF) continue;
-                    if (warp[ni] && ni != goal) continue;   // don't walk through doors/stairs on the way
+                    if (warp[ni] && ni != goal && !arrow_dir(B(ni))) continue; // never through doors/stairs on the way
+                    if (sf && B(ni) == 0x13) continue;      // can't surf up a waterfall
                     int te = g[ni] >> 12;
                     if (!elev_ok(e, te)) {
                         if (sf && te != 1 && te != 0) { lsf = 0; } // step off the water onto land
@@ -292,15 +636,42 @@ private:
             }
         }
         if (found < 0) { status = "Can't get there from here"; return false; }
+        act_ = 0; act_x_ = act_y_ = -1; int act_face = 0;
+        if (want_surf || want_fall) {
+            // the reachable spot next to the water (or below the waterfall) closest to the tap
+            int best = -1, bs = 1 << 30, bd = 0;
+            for (int u = 0; u < n * 32; u++) {
+                if (dist[u] < 0 || (u & 1) != (want_fall ? 1 : 0)) continue;
+                int c = u / 32, cx = c % s.w, cy = c / s.w;
+                if (warp[c] && c != start) continue;
+                for (int d = 1; d <= 4; d++) {
+                    if (want_fall && d != DIR_N) continue;
+                    int wx2 = cx + DXs[d], wy2 = cy + DYs[d];
+                    if (wx2 < 0 || wy2 < 0 || wx2 >= s.w || wy2 >= s.h) continue;
+                    int wi = wy2 * s.w + wx2, b = B(wi);
+                    if (want_fall ? b != 0x13 : (!surfable(b) || b == 0x13 || (g[wi] & 0x0C00) || occ[wi])) continue;
+                    int sc = (std::abs(wx2 - gx_) + std::abs(wy2 - gy_)) * 4096 + dist[u];
+                    if (sc < bs) { bs = sc; best = u; bd = d; act_x_ = wx2; act_y_ = wy2; }
+                }
+            }
+            if (best >= 0) { found = best; act_ = want_fall ? WATERFALL : SURF; act_face = bd; }
+        }
         plan_.clear();
         for (int u = found; u != -1; u = prev[u]) plan_.push_back(u / 32);
         std::reverse(plan_.begin(), plan_.end());
         end_x_ = plan_.back() % s.w; end_y_ = plan_.back() / s.w;
         face_after_ = 0;
-        if (best_d == 1 && !goal_free) { // next to the person/sign tapped: turn to it
-            int ddx = gx_ - end_x_, ddy = gy_ - end_y_;
-            face_after_ = ddx > 0 ? kRight : ddx < 0 ? kLeft : ddy > 0 ? kDown : kUp;
-            face_dir_after_ = ddx > 0 ? DIR_E : ddx < 0 ? DIR_W : ddy > 0 ? DIR_S : DIR_N;
+        auto set_face = [&](int d) { face_dir_after_ = d; face_after_ = d == DIR_E ? kRight : d == DIR_W ? kLeft : d == DIR_S ? kDown : kUp; };
+        if (act_) { set_face(act_face); return true; }
+        {   // a person, sign, tree, rock or boulder: walk next to it (or across a counter) and turn to it
+            int ddx = gx_ - end_x_, ddy = gy_ - end_y_, md = std::abs(ddx) + std::abs(ddy);
+            int d = ddx > 0 ? DIR_E : ddx < 0 ? DIR_W : ddy > 0 ? DIR_S : DIR_N;
+            bool counter = false;
+            if (md == 2 && (ddx == 0 || ddy == 0)) { int mi = (end_y_ + ddy / 2) * s.w + end_x_ + ddx / 2; counter = B(mi) == 0x80; }
+            if ((md == 1 && !goal_free) || counter) {
+                int what = thing_at(m, s, gx_, gy_);
+                if (what || md == 1) { set_face(d); act_ = what; act_x_ = gx_; act_y_ = gy_; }
+            }
         }
         return true;
     }
