@@ -70,12 +70,15 @@ async function sha1hex(buf) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 function detectSystem(name, u8) {
+  if (/\.(3ds|cci|cxi)$/i.test(name) || is3dsHeader(u8)) return '3ds';
   if (/\.nds$/i.test(name) || isNdsHeader(u8)) return 'nds';
   if (/\.gba$/i.test(name)) return 'gba';
   if (u8.length > 0xC0 && u8[0xB2] === 0x96 && u8.length >= 0x100000 && !(u8[0x104] === 0xCE && u8[0x105] === 0xED)) return 'gba';
   if (u8.length > 0x150) return (u8[0x143] & 0x80) ? 'gbc' : 'gb';
   return null;
 }
+// 3DS game image: NCSD or NCCH magic at 100h
+function is3dsHeader(u8) { return u8.length > 0x104 && u8[0x100] === 0x4E && u8[0x101] === 0x43 && ((u8[0x102] === 0x53 && u8[0x103] === 0x44) || (u8[0x102] === 0x43 && u8[0x103] === 0x48)); }
 // DS header: logo checksum CF56h at 15Ch
 function isNdsHeader(u8) { return u8.length > 0x200 && u8[0x15C] === 0x56 && u8[0x15D] === 0xCF; }
 function romTitle(sys, u8) {
@@ -90,7 +93,7 @@ function gbRomKey(u8) {
   t = t.replace(/ +$/, '');
   return t + '-' + u8[0x14E].toString(16).padStart(2, '0') + u8[0x14F].toString(16).padStart(2, '0');
 }
-function niceName(file) { return file.replace(/\.(gba|gbc|gb|nds|zip)$/i, '').replace(/[_]+/g, ' ').trim(); }
+function niceName(file) { return file.replace(/\.(gba|gbc|gb|nds|3ds|cci|cxi|zip)$/i, '').replace(/[_]+/g, ' ').trim(); }
 function toast(msg, ms = 1800) {
   const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add('hidden'), ms);
@@ -332,7 +335,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v47 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v48 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -762,6 +765,7 @@ const Player = {
   thumb() { try { return $('#screen').toDataURL('image/png'); } catch (e) { return null; } },
   async start(game) {
     await Audio.init();
+    if (game.system === '3ds') return P3.start(game);
     await loadCore();
     const rom = await DB.get('roms', game.id);
     if (!rom) { alert('This game file is missing. Remove it and add it again.'); return; }
@@ -808,8 +812,20 @@ const Player = {
   dsSingle: false, dsShow: 0,
   blit() {
     if (!this.dsSingle) { this.ctx2d.putImageData(this.img, 0, 0); return; }
+    if (this.game && this.game.system === '3ds') {
+      // landscape: one screen big (upper 400x240, or the touch screen 320x240 at x 40), the other small
+      const big = this.dsShow, cv = $('#screen'), bw = big ? 320 : 400;
+      if (cv.width !== bw) { this.layout(); return; }
+      this.ctx2d.putImageData(this.img, big ? -40 : 0, -240 * big, big ? 40 : 0, 240 * big, bw, 240);
+      const pip = $('#pip'), pw = big ? 400 : 320;
+      if (pip.width !== pw || pip.height !== 240) { pip.width = pw; pip.height = 240; pip.style.height = Math.round(136 * 240 / pw) + 'px'; }
+      if (!this.pipCtx) this.pipCtx = pip.getContext('2d');
+      this.pipCtx.putImageData(this.img, big ? 0 : -40, -240 * (1 - big), big ? 0 : 40, 240 * (1 - big), pw, 240);
+      return;
+    }
     this.ctx2d.putImageData(this.img, 0, -192 * this.dsShow, 0, 192 * this.dsShow, 256, 192);
     if (!this.pipCtx) this.pipCtx = $('#pip').getContext('2d');
+    const pp = $('#pip'); if (pp.width !== 256 || pp.height !== 192) { pp.width = 256; pp.height = 192; pp.style.height = ''; }
     this.pipCtx.putImageData(this.img, 0, -192 * (1 - this.dsShow), 0, 192 * (1 - this.dsShow), 256, 192);
   },
   dsSwap(to) {
@@ -819,7 +835,12 @@ const Player = {
   layout() {
     const wrap = $('#screen-wrap'), cv = $('#screen');
     const land = window.matchMedia('(orientation: landscape) and (max-height: 600px)').matches;
-    if (this.game && this.game.system === 'nds') {
+    if (this.game && this.game.system === '3ds') {
+      this.dsSingle = land; this.h = land ? 240 : 480; this.w = land && this.dsShow ? 320 : 400;
+      if (cv.height !== this.h || cv.width !== this.w) { cv.width = this.w; cv.height = this.h; $('#overlay').width = this.w * 4; $('#overlay').height = this.h * 4; }
+      $('#pip').classList.toggle('hidden', !land); $('#btn-swap').classList.toggle('hidden', !land);
+      if (this.img) this.blit();
+    } else if (this.game && this.game.system === 'nds') {
       this.dsSingle = land; this.h = land ? 192 : 384;
       if (cv.height !== this.h) { cv.height = this.h; $('#overlay').height = this.h * 4; }
       $('#pip').classList.toggle('hidden', !land); $('#btn-swap').classList.toggle('hidden', !land);
@@ -835,6 +856,9 @@ const Player = {
     } else if (this.w === 240) {
       // GBA portrait: the wide screen uses the full width; leave room for L/R and the buttons
       maxH = H * 0.42;
+    } else if (this.h === 480) {
+      // 3DS portrait: upper screen full width, touch screen under it
+      maxH = Math.max(H * 0.5, H - (Assist.ok ? 390 : 330));
     } else if (this.h === 384) {
       // DS portrait: both screens stacked, as big as the buttons allow
       maxH = Math.max(H * 0.5, H - (Assist.ok ? 390 : 340));
@@ -847,6 +871,7 @@ const Player = {
     wrap.style.height = land ? '' : Math.floor(this.h * s + 8) + 'px';
   },
   resume() {
+    if (P3.on) { P3.resume(); return; }
     if (!this.game || this.running) return;
     this.running = true; this.last = performance.now(); this.acc = 0;
     if (Audio.ctx && Audio.ctx.state !== 'running') Audio.ctx.resume();
@@ -918,7 +943,7 @@ const Player = {
     };
     this.raf = requestAnimationFrame(loop);
   },
-  pause() { this.running = false; cancelAnimationFrame(this.raf); this.flushSave(); },
+  pause() { if (P3.on) { P3.pause(); return; } this.running = false; cancelAnimationFrame(this.raf); this.flushSave(); },
   async flushSave(force) {
     if (!this.game || !Core || !Core.m._k_has_save()) return;
     if (!force && !Core.m._k_save_dirty()) return;
@@ -926,6 +951,7 @@ const Player = {
     await DB.put('saves', { data: data.buffer, updated: Date.now() }, this.skey);
   },
   async quit() {
+    if (P3.on) { await P3.quit(); return; }
     if (NP.phase) Link.close(); // leaving the game ends GBA link play
     this.pause();
     await this.flushSave(true);
@@ -1253,6 +1279,7 @@ const Library = {
     openSheet('#game-sheet');
   },
   async add(file) {
+    if (/\.(3ds|cci|cxi)$/i.test(file.name) || (file.size > 64 << 20 && is3dsHeader(new Uint8Array(await file.slice(0, 0x200).arrayBuffer())))) return this.add3ds(file);
     if (/\.nds$/i.test(file.name) || (file.size > 64 << 20 && isNdsHeader(new Uint8Array(await file.slice(0, 0x200).arrayBuffer())))) return this.addNds(file);
     let name = file.name, buf = await file.arrayBuffer();
     if (/\.zip$/i.test(name)) { const r = await unzipFirstRom(buf); name = r.name; buf = r.data; }
@@ -1280,11 +1307,32 @@ const Library = {
     toast('Added ' + g.name);
     this.render();
   },
+  // 3DS games are gigabytes: copied (trimmed to the used size) into the app's private storage on this phone by
+  // the 3DS worker; if that storage isn't available, the game is picked from Files each time it starts.
+  async add3ds(file) {
+    const head = new Uint8Array(await file.slice(0, 1 << 20).arrayBuffer());
+    if (!is3dsHeader(head) && !/\.(3ds|cci|cxi)$/i.test(file.name)) { alert('That does not look like a Nintendo 3DS game file.'); return; }
+    const tag = new TextEncoder().encode('|' + file.size);
+    const all = new Uint8Array(head.length + tag.length); all.set(head); all.set(tag, head.length);
+    const id = await sha1hex(all.buffer);
+    const existing = await DB.get('games', id);
+    const pc = String.fromCharCode(...head.subarray(0x1150, 0x1160)).replace(/\0.*$/, '');
+    const g = existing || { id, name: niceName(file.name) || pc || '3DS game', system: '3ds', size: file.size, added: Date.now(), played: 0 };
+    g.romKey = pc || g.name;
+    if (navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+    const ok = await P3.copy(file, '3ds-' + id + '.bin', g.name);
+    g.opfs = ok ? '3ds-' + id + '.bin' : null; g.pick = !ok;
+    await DB.put('games', g);
+    if (!ok) alert('This phone would not keep a copy of ' + g.name + ' in the app, so Kestrel will ask you to pick the game file from Files each time you start it.');
+    else toast('Added ' + g.name);
+    this.render();
+  },
   async addBytes(name, buf, display) {
     const u8 = new Uint8Array(buf);
     const system = detectSystem(name, u8);
     if (!system) { alert('That does not look like a Game Boy, Game Boy Advance or DS game file.'); return; }
     if (system === 'nds') return this.addNds(new File([buf], name));
+    if (system === '3ds') return this.add3ds(new File([buf], name));
     const id = await sha1hex(buf);
     const existing = await DB.get('games', id);
     const g = existing || { id, name: display || niceName(name) || romTitle(system, u8), system, size: u8.length, added: Date.now(), played: 0 };
@@ -1499,6 +1547,7 @@ $('#btn-settings').addEventListener('click', async () => {
   $('#set-landbig').checked = document.body.classList.contains('land-big');
   $('#set-tapwalk').checked = TapWalk.on;
   $('#set-frameskip').checked = await setting('frameSkip', true);
+  $('#ctrkeys-status').textContent = (await setting('ctr-keys', '')) ? 'Your keys are set (kept only on this phone).' : 'Not set: encrypted 3DS games can\'t start.';
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
     const est = await navigator.storage.estimate();
@@ -1519,9 +1568,16 @@ $('#file-bios').addEventListener('change', async (e) => {
   if (b.byteLength !== 16384) { alert('A GBA BIOS file is exactly 16 KB.'); return; }
   await setSetting('gba-bios', b); $('#bios-status').textContent = 'Your BIOS is set.';
 });
+$('#file-ctrkeys').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const t = await f.text();
+  if (!/slot0x[0-9a-f]{2}key[xyn]\s*=/i.test(t)) { alert('That is not an aes_keys.txt file (it should have lines like slot0x25KeyX=...).'); return; }
+  await setSetting('ctr-keys', t); $('#ctrkeys-status').textContent = 'Your keys are set (kept only on this phone).';
+});
 $('#settings-sheet').addEventListener('click', async (e) => {
   const act = e.target.dataset && e.target.dataset.act; if (!act) return;
   if (act === 'close') closeSheets();
+  else if (act === 'clear-ctrkeys') { await DB.del('settings', 'ctr-keys'); $('#ctrkeys-status').textContent = 'Not set: encrypted 3DS games can\'t start.'; }
   else if (act === 'clear-bios') { await DB.del('settings', 'gba-bios'); $('#bios-status').textContent = 'Not set: the built-in replacement is used.'; }
   else if (act === 'backup') {
     const games = await DB.all('games'); let n = 0;
@@ -1570,6 +1626,116 @@ const TapWalk = {
   },
 };
 
+// ------------------------------------------------------------------ Nintendo 3DS (Pokémon Ultra Sun)
+// The 3DS core runs in a worker (k3ds-worker.js). This page sends buttons and the stylus, draws the frames it
+// sends back, plays its sound and keeps its save folder in IndexedDB ('saves' store, key '3ds:<id>[@profile]').
+// Keys (aes_keys.txt) are the player's own and stay in this phone's storage; nothing is uploaded anywhere.
+const P3 = {
+  on: false, w: null, game: null, touch: 0, tx: 0, ty: 0, files: new Map(), fps: 0, lastFrame: 0, sentKeys: -1,
+  worker() { if (!this.w) { this.w = new Worker('k3ds-worker.js'); this.w.onmessage = (e) => this.msg(e.data); } return this.w; },
+  // copy a picked game into the app's private storage; resolves true/false
+  copy(file, name, title) {
+    if (!navigator.storage || !navigator.storage.getDirectory) return Promise.resolve(false);
+    return new Promise((res) => {
+      const w = new Worker('k3ds-worker.js');
+      w.onmessage = (e) => {
+        const m = e.data;
+        if (m.t === 'copy') toast('Copying ' + title + ' into Kestrel… ' + Math.round(m.done * 100 / m.size) + '%', 60000);
+        else if (m.t === 'copied') { w.terminate(); res(true); }
+        else if (m.t === 'error') { w.terminate(); console.warn('3DS copy failed', m.msg); res(false); }
+      };
+      w.postMessage({ t: 'copy', file, name });
+    });
+  },
+  async gameFile(g) {
+    if (g.opfs) {
+      try { const root = await navigator.storage.getDirectory(); return await (await root.getFileHandle(g.opfs)).getFile(); }
+      catch (e) { /* gone: ask for the file */ }
+    }
+    return new Promise((res) => {
+      const inp = document.createElement('input'); inp.type = 'file';
+      inp.onchange = () => res(inp.files[0] || null);
+      alert('Pick ' + g.name + ' (the .3ds file) to start it.');
+      inp.click();
+    });
+  },
+  async start(game) {
+    const keys = await setting('ctr-keys', '');
+    if (!keys) { alert('3DS games need your keys file (aes_keys.txt, from your own 3DS or from your 3DS emulator\'s sysdata folder). Add it in Settings first. It stays on this phone.'); return; }
+    const file = await this.gameFile(game);
+    if (!file) return;
+    this.game = game; this.on = true;
+    Player.game = game; Player.skey = '3ds:' + await Profiles.saveKey(game);
+    Player.profile = (await Profiles.current(game)).name;
+    const saved = await DB.get('saves', Player.skey);
+    this.files = new Map(saved && saved.files ? saved.files.map((f) => [f.p, f.d]) : []);
+    game.played = Date.now(); await DB.put('games', game);
+    Player.w = 400; Player.h = 480; Player.fps = 59.83;
+    Player.dsShow = await setting('dsShow', 1);
+    const cv = $('#screen'); cv.width = 400; cv.height = 480;
+    Player.ctx2d = cv.getContext('2d'); Player.img = Player.ctx2d.createImageData(400, 480);
+    document.body.classList.toggle('gba', true); document.body.classList.toggle('nds', true);
+    document.querySelectorAll('.shoulder').forEach((b) => b.style.visibility = 'visible');
+    $('#library').classList.add('hidden'); $('#player').classList.remove('hidden');
+    $('#menu-title').textContent = game.name;
+    $('#play-title').textContent = game.name + (Player.profile && Player.profile !== 'Player 1' ? '  ·  ' + Player.profile : '');
+    Player.layout();
+    Audio.clear();
+    toast('Starting ' + game.name + '… (the first start takes a while)', 6000);
+    this.worker().postMessage({ t: 'start', file, keys, user: [...this.files].map(([p, d]) => ({ p, d })) });
+    this.loop();
+  },
+  msg(m) {
+    if (m.t === 'frame') {
+      Player.img.data.set(new Uint8ClampedArray(m.px)); this.fresh = true; this.fps = m.fps;
+      if (m.audio && Audio.enabled) Audio.push(this.resample(new Int16Array(m.audio)));
+    } else if (m.t === 'save') {
+      for (const f of m.files) this.files.set(f.p, f.d);
+      DB.put('saves', { files: [...this.files].map(([p, d]) => ({ p, d })), updated: Date.now() }, Player.skey);
+    } else if (m.t === 'ready') toast(this.game.name + ' is running. The lower screen is the touch screen.', 3000);
+    else if (m.t === 'error') { alert('Kestrel could not run this 3DS game: ' + m.msg); this.quit(); }
+    else if (m.t === 'stopped') { alert('The game stopped: ' + (m.reason || 'unknown reason')); }
+  },
+  loop() {
+    const step = () => {
+      if (!this.on) return;
+      this.raf = requestAnimationFrame(step);
+      const k = Pad.poll();
+      const key = k | (this.touch << 20) | (this.tx << 21);
+      if (key !== this.sentKeys || this.ty !== this.sentY) { this.sentKeys = key; this.sentY = this.ty; this.w.postMessage({ t: 'input', k, touch: this.touch, x: this.tx, y: this.ty }); }
+      if (this.fresh) { this.fresh = false; Player.blit(); }
+    };
+    this.raf = requestAnimationFrame(step);
+  },
+  // the 3DS mixes at 32728 Hz stereo; the phone plays at its own rate (linear interpolation, phase kept across calls)
+  rs: 0, rl: 0, rr: 0,
+  resample(src) {
+    const step = 32728 / Audio.rate(), n = src.length >> 1, out = [];
+    let p = this.rs;
+    while (p < n) {
+      const i = Math.floor(p), f = p - i;
+      const l0 = i > 0 ? src[2 * i - 2] : this.rl, r0 = i > 0 ? src[2 * i - 1] : this.rr;
+      out.push(l0 + (src[2 * i] - l0) * f, r0 + (src[2 * i + 1] - r0) * f);
+      p += step;
+    }
+    this.rs = p - n; if (n) { this.rl = src[2 * n - 2]; this.rr = src[2 * n - 1]; }
+    return Int16Array.from(out);
+  },
+  pause() { if (this.w) this.w.postMessage({ t: 'pause' }); },
+  resume() { if (this.w) this.w.postMessage({ t: 'resume' }); },
+  async quit() {
+    if (!this.on) return;
+    this.on = false; cancelAnimationFrame(this.raf);
+    if (this.w) {
+      await new Promise((res) => { const w = this.w, t = setTimeout(res, 3000); w.onmessage = (e) => { this.msg(e.data); if (e.data.t === 'closed') { clearTimeout(t); res(); } }; w.postMessage({ t: 'quit' }); });
+      this.w.terminate(); this.w = null;
+    }
+    Player.game = null; this.game = null;
+    $('#player').classList.add('hidden'); $('#library').classList.remove('hidden');
+    Library.render();
+  },
+};
+
 // ------------------------------------------------------------------ DS touch screen (lower screen = stylus)
 // The finger is the stylus: press, drag and lift on the lower screen. Taps on the upper screen go to
 // tap-to-walk (Pokémon) instead.
@@ -1583,7 +1749,21 @@ const DsTouch = {
       if (Player.dsSingle) return [x, Math.floor((e.clientY - r.top) / r.height * 192) + 192 * Player.dsShow];
       return [x, Math.floor((e.clientY - r.top) / r.height * 384)];
     };
+    // 3DS: canvas 400x480 (touch screen 320x240 at x 40, y 240), or in landscape the touch screen alone (320x240)
+    const pos3 = (e) => {
+      const r = cv.getBoundingClientRect();
+      if (Player.dsSingle) return Player.dsShow ? [Math.floor((e.clientX - r.left) / r.width * 320), Math.floor((e.clientY - r.top) / r.height * 240)] : null;
+      const x = Math.floor((e.clientX - r.left) / r.width * 400) - 40, y = Math.floor((e.clientY - r.top) / r.height * 480) - 240;
+      return y >= 0 && x >= 0 && x < 320 ? [x, y] : null;
+    };
+    const set3 = (p) => { P3.touch = 1; P3.tx = Math.max(0, Math.min(319, p[0])); P3.ty = Math.max(0, Math.min(239, p[1])); };
     cv.addEventListener('pointerdown', (e) => {
+      if (P3.on) {
+        const p = pos3(e); if (!p) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        this.id = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+        set3(p); if (Pad.click) Pad.tick(); return;
+      }
       if (!Player.game || Player.game.system !== 'nds' || !Core) return;
       const [x, y] = pos(e);
       if (y < 192) return; // upper screen: tap to walk handles it
@@ -1594,10 +1774,11 @@ const DsTouch = {
       if (Pad.click) Pad.tick();
     }, { capture: true });
     cv.addEventListener('pointermove', (e) => {
+      if (P3.on) { if (e.pointerId === this.id) { const p = pos3(e); if (p) set3(p); } return; }
       if (e.pointerId !== this.id || !Core) return;
       const [x, y] = pos(e); Core.m._k_touch(1, Math.max(0, Math.min(255, x)), Math.max(0, Math.min(191, y - 192)));
     });
-    const up = (e) => { if (e.pointerId !== this.id || !Core) return; this.id = null; Core.m._k_touch(0, 0, 0); };
+    const up = (e) => { if (e.pointerId !== this.id) return; this.id = null; if (P3.on) { P3.touch = 0; return; } if (Core) Core.m._k_touch(0, 0, 0); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     const swap = (e) => { e.preventDefault(); e.stopPropagation(); Player.dsSwap(); };
     $('#pip').addEventListener('pointerdown', swap); $('#btn-swap').addEventListener('pointerdown', swap);
