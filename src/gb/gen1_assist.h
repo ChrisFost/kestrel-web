@@ -73,6 +73,9 @@ public:
     // ---------------- tap / click to walk
     // (sx, sy) = pixel on the 160x144 screen. Returns "" when a walk started, else why not.
     std::string walk_to(gb::GameBoy& g, int sx, int sy);
+    // One tap anywhere: walks, does the "tap again" action offered (leave, Cut, Surf, Strength, talk),
+    // or in menus/battles moves the ▶ to the option tapped and presses A (plain text: A).
+    std::string tap(gb::GameBoy& g, int sx, int sy);
     // Call every frame before running it: returns the buttons to send (user's buttons cancel the walk).
     uint8_t walk_buttons(gb::GameBoy& g, uint8_t user);
     bool walking() const { return walk_on_; }
@@ -96,6 +99,9 @@ private:
     std::string target_label_;
     bool walk_on_ = false;
     bool walk_plan(gb::GameBoy& g);
+    bool offer(gb::GameBoy& g);
+    std::string run_pending(gb::GameBoy& g);
+    uint8_t mac_buttons(gb::GameBoy& g);
     bool walk_cam(gb::GameBoy& g, int& camx, int& camy);
 };
 

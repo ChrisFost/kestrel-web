@@ -254,8 +254,8 @@ EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
 // ---------------- tap to walk (Pokémon Gen 1 + Gen 3). x, y = pixel on the game screen.
 // Returns "" when the player starts walking, else a short reason to show.
 EMSCRIPTEN_KEEPALIVE const char* k_walk_tap(int x, int y) {
-    if (g_gba) g_walk_msg = g_np_active_c() ? "Not while linked" : g_walk3.start(*g_gba, x, y);
-    else if (g_gb && g_assist_on) g_walk_msg = g_assist.walk_to(*g_gb, x, y);
+    if (g_gba) g_walk_msg = g_np_active_c() ? "Not while linked" : g_walk3.tap(*g_gba, x, y);
+    else if (g_gb && g_assist_on) g_walk_msg = g_assist.tap(*g_gb, x, y);
     else g_walk_msg = "Tap to walk works in the Pokémon games";
     return g_walk_msg.c_str();
 }
@@ -268,7 +268,7 @@ EMSCRIPTEN_KEEPALIVE const char* k_walk_status() { g_walk_msg = g_gba ? g_walk3.
 // target cell's top-left on screen (x | y << 16, both + 1024), 0 when none
 EMSCRIPTEN_KEEPALIVE int k_walk_marker() {
     int x, y;
-    if (g_gba && g_walk3.active()) { x = g_walk3.target_x; y = g_walk3.target_y; }
+    if (g_gba && g_walk3.walking_path()) { x = g_walk3.target_x; y = g_walk3.target_y; }
     else if (g_gb && g_assist_on && g_assist.walking()) { x = g_assist.walk_marker_x; y = g_assist.walk_marker_y; }
     else return 0;
     if (x < -512 || y < -512 || x > 512 || y > 512) return 0;
