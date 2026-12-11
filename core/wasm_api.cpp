@@ -12,6 +12,7 @@
 #include "../src/gb/name_typer.h"
 #include "../src/gb/gen1_assist.h"
 #include "../src/gba/gen3_walk.h"
+#include "../src/nds/gen5_walk.h"
 #include "../src/nds/nds.h"
 #include "../src/nds/ndslink.h"
 
@@ -46,6 +47,8 @@ gb::NameTyper g_typer;
 uint8_t g_gb_keys = 0;
 uint16_t g_gba_keys = 0;
 gen3::Walk g_walk3;   // tap to walk, GBA Pokémon
+gen5::Walk g_walk5;   // tap to walk, Black 2 / White 2
+bool g5_game() { if (!g_nds) return false; std::string c = g_nds->game_code(); return c.size() >= 3 && c[0] == 'I' && c[1] == 'R' && (c[2] == 'D' || c[2] == 'E'); }
 std::string g_walk_msg;
 bool g_np_active_c();
 std::unique_ptr<gen1::Assist> g_assist_p;
@@ -94,7 +97,7 @@ EMSCRIPTEN_KEEPALIVE int k_load(int len, int system, int bios_len) {
 // DS: the ROM is read through Module.kRomRead(ctx, offset, length, pointer). size = ROM bytes.
 EMSCRIPTEN_KEEPALIVE int k_load_nds(uint32_t size, int ctx) {
     std::string err;
-    g_gb.reset(); g_gba.reset(); g_nds.reset(); g_assist_on = false;
+    g_gb.reset(); g_gba.reset(); g_nds.reset(); g_assist_on = false; g_walk5 = gen5::Walk();
     g_nds.reset(new nds::NDS());
     g_nds->set_sample_rate(48000);
     if (!g_nds->load_streamed(size, nds_rom_read, (void*)(intptr_t)ctx, &err)) { g_nds.reset(); return 0; }
@@ -234,7 +237,7 @@ EMSCRIPTEN_KEEPALIVE void k_set_keys(int k) {
 }
 
 EMSCRIPTEN_KEEPALIVE void k_run_frame() {
-    if (g_nds) { g_nds->set_keys(g_gba_keys & 0xFFF); g_nds->set_touch(g_touch, g_tx, g_ty); g_nds->run_frame(); }
+    if (g_nds) { uint16_t k = g_gba_keys & 0xFFF; if (g_walk5.active() && !g_dsnp_run) k = g_walk5.keys(g_nds->main_ram(), g_nds->top(), k); g_nds->set_keys(k); g_nds->set_touch(g_touch, g_tx, g_ty); g_nds->run_frame(); }
     else if (g_gba) { if (g_walk3.active()) g_gba->set_keys(g_walk3.keys(*g_gba, g_gba_keys)); g_gba->run_frame(); }
     else if (g_gb) {
         uint8_t b = g_gb_keys;
@@ -252,6 +255,7 @@ EMSCRIPTEN_KEEPALIVE void k_run_frame() {
 // Rewind one step (about 8 frames). Returns the steps left, or -1 when there is no history.
 EMSCRIPTEN_KEEPALIVE int k_rewind_step() {
     if (!g_rewind.size() || g_link.up) return -1;
+    g_walk5.cancel("");
     auto st = g_rewind.pop();
     if (g_nds) { g_nds->load_state(st); g_nds->run_frame(); g_nds->samples().clear(); return (int)g_rewind.size(); }
     if (g_gba) g_gba->load_state(st); else if (g_gb) g_gb->load_state(st);
@@ -337,28 +341,30 @@ EMSCRIPTEN_KEEPALIVE uint8_t* k_state_get() {
 }
 EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
     std::vector<uint8_t> d(g_buf.begin(), g_buf.begin() + len);
-    if (g_nds) { bool ok = g_nds->load_state(d); g_rewind.clear(); return ok; }
+    if (g_nds) { g_walk5.cancel(""); bool ok = g_nds->load_state(d); g_rewind.clear(); return ok; }
     return g_gba ? g_gba->load_state(d) : (g_gb ? g_gb->load_state(d) : 0);
 }
 
 // ---------------- tap to walk (Pokémon Gen 1 + Gen 3). x, y = pixel on the game screen.
 // Returns "" when the player starts walking, else a short reason to show.
 EMSCRIPTEN_KEEPALIVE const char* k_walk_tap(int x, int y) {
-    if (g_gba) g_walk_msg = g_np_active_c() ? "Not while linked" : g_walk3.tap(*g_gba, x, y);
+    if (g_nds) g_walk_msg = !g5_game() ? "Tap to walk works in Pokémon Black 2 and White 2" : g_dsnp_run ? "Not while linked" : (y >= 192 ? "" : g_walk5.tap(g_nds->main_ram(), g_nds->top(), x, y));
+    else if (g_gba) g_walk_msg = g_np_active_c() ? "Not while linked" : g_walk3.tap(*g_gba, x, y);
     else if (g_gb && g_assist_on) g_walk_msg = g_assist.tap(*g_gb, x, y);
     else g_walk_msg = "Tap to walk works in the Pokémon games";
     return g_walk_msg.c_str();
 }
 // 0 = no Pokémon game, 1 = supported
-EMSCRIPTEN_KEEPALIVE int k_walk_ok() { return (g_gba && g_walk3.supported()) || (g_gb && g_assist_on) ? 1 : 0; }
-EMSCRIPTEN_KEEPALIVE int k_walk_active() { return g_gba ? g_walk3.active() : (g_gb && g_assist_on && g_assist.walking()); }
-EMSCRIPTEN_KEEPALIVE void k_walk_cancel() { if (g_gba) g_walk3.cancel(""); if (g_gb && g_assist_on) g_assist.walk_cancel(""); }
+EMSCRIPTEN_KEEPALIVE int k_walk_ok() { if (g_nds) return g5_game() ? 1 : 0; return (g_gba && g_walk3.supported()) || (g_gb && g_assist_on) ? 1 : 0; }
+EMSCRIPTEN_KEEPALIVE int k_walk_active() { if (g_nds) return g_walk5.active(); return g_gba ? g_walk3.active() : (g_gb && g_assist_on && g_assist.walking()); }
+EMSCRIPTEN_KEEPALIVE void k_walk_cancel() { g_walk5.cancel(""); if (g_gba) g_walk3.cancel(""); if (g_gb && g_assist_on) g_assist.walk_cancel(""); }
 // why the last walk ended ("" = arrived)
-EMSCRIPTEN_KEEPALIVE const char* k_walk_status() { g_walk_msg = g_gba ? g_walk3.status : (g_gb && g_assist_on ? g_assist.walk_status : ""); return g_walk_msg.c_str(); }
+EMSCRIPTEN_KEEPALIVE const char* k_walk_status() { g_walk_msg = g_nds ? g_walk5.status : g_gba ? g_walk3.status : (g_gb && g_assist_on ? g_assist.walk_status : ""); return g_walk_msg.c_str(); }
 // target cell's top-left on screen (x | y << 16, both + 1024), 0 when none
 EMSCRIPTEN_KEEPALIVE int k_walk_marker() {
     int x, y;
-    if (g_gba && g_walk3.walking_path()) { x = g_walk3.target_x; y = g_walk3.target_y; }
+    if (g_nds) { if (!g_walk5.marker(g_nds->main_ram(), x, y)) return 0; x -= 8; y -= 7; }
+    else if (g_gba && g_walk3.walking_path()) { x = g_walk3.target_x; y = g_walk3.target_y; }
     else if (g_gb && g_assist_on && g_assist.walking()) { x = g_assist.walk_marker_x; y = g_assist.walk_marker_y; }
     else return 0;
     if (x < -512 || y < -512 || x > 512 || y > 512) return 0;
@@ -373,7 +379,7 @@ EMSCRIPTEN_KEEPALIVE uint8_t* k_mem(int a, int n) {
 }
 EMSCRIPTEN_KEEPALIVE int k_peek(int a) { return g_nds ? g_nds->a9_read8((uint32_t)a) : g_gba ? g_gba->peek8((uint32_t)a) : (g_gb ? g_gb->peek((uint16_t)a) : 0); }
 
-EMSCRIPTEN_KEEPALIVE void k_reset() { if (g_nds) g_nds->reset(); if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
+EMSCRIPTEN_KEEPALIVE void k_reset() { g_walk5.cancel(""); if (g_nds) g_nds->reset(); if (g_gba) g_gba->reset(); if (g_gb) g_gb->reset(); }
 
 // cheats. GB/GBC: one GameShark / Game Genie code per call. GBA: one whole cheat (all its lines) per call:
 // CodeBreaker, GameShark v1/v2, Action Replay v3 / GameShark SP (encrypted or not), or AAAAAAAA:VV.
