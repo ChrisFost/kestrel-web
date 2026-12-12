@@ -418,6 +418,7 @@ setInterval(() => Updater.check(), 10 * 60 * 1000); setTimeout(() => Updater.che
 // pauses, so neither game gives up on the other.
 // Frames: 1 = hello [id x4, last number received x4], 2 = data [number x4, ack x4, (type, byte) pairs],
 //         3 = ack [ack x4], 4 = partner left the screen [0/1].
+const LINK_ID = (() => { try { let v = localStorage.getItem('kestrel-link-id'); if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('kestrel-link-id', v); } return v; } catch (e) { return ''; } })();
 const u32 = (a, i) => ((a[i] << 24) | (a[i + 1] << 16) | (a[i + 2] << 8) | a[i + 3]) >>> 0;
 const put32 = (a, i, v) => { a[i] = v >>> 24; a[i + 1] = (v >>> 16) & 255; a[i + 2] = (v >>> 8) & 255; a[i + 3] = v & 255; };
 const Link = {
@@ -428,9 +429,9 @@ const Link = {
   get away() { return !!(this.want && this.peerSid && !this.up); },
   async connect(host, code) {
     this.close();
-    if (!code) code = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+    if (!code) code = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join(''); // 6 characters: about a billion codes, so nobody guesses yours
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code.length < 3) { this.status('Type the 4-letter room code from the other phone.'); return; }
+    if (code.length < 4) { this.status('Type the room code from the other phone.'); return; }
     this.want = { host, code, tries: 0 };
     this.sid = crypto.getRandomValues(new Uint32Array(1))[0] || 1; this.peerSid = 0; this.reset();
     this.open();
@@ -446,7 +447,8 @@ const Link = {
     base = base.replace(/\/+$/, '');
     const { host, code } = w;
     this.code = code; this.host = host; this.lastErr = '';
-    const ws = new WebSocket(`${base}/room/${encodeURIComponent(code)}?role=${host ? 'host' : 'join'}`);
+    // id = this phone's link id: the relay keeps each seat for the phone that took it, so it can reconnect and nobody else can
+    const ws = new WebSocket(`${base}/room/${encodeURIComponent(code)}?role=${host ? 'host' : 'join'}&id=${LINK_ID}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     if (!this.peerSid) this.status(host ? `Your room code is ${code}. Tell the other player to type ${code} and tap Join. Keep Kestrel open while you wait.` : `Joining room ${code}…`);
@@ -1428,12 +1430,42 @@ const Library = {
 };
 
 // ------------------------------------------------------------------ wiring
+// gentle backup reminder: browser storage is not a backup. Shown in the library at most every 3 days
+// when saves haven't been exported for 2 weeks (or ever, once Kestrel has been in use for 3 days).
+const BackupNudge = {
+  DAY: 86400000,
+  async done() { await setSetting('lastBackup', Date.now()); $('#backup-hint').classList.add('hidden'); },
+  async check() {
+    const now = Date.now();
+    if (!(await DB.all('games')).length) return;
+    let since = await setting('backupSince', 0);
+    if (!since) { since = now; await setSetting('backupSince', since); }
+    const last = await setting('lastBackup', 0), nudged = await setting('backupNudged', 0);
+    const due = last ? now - last > 14 * this.DAY : now - since > 3 * this.DAY;
+    $('#backup-hint').classList.toggle('hidden', !(due && now - nudged > 3 * this.DAY));
+  },
+};
+$('#backup-hint').addEventListener('click', async (e) => {
+  const k = e.target.dataset && e.target.dataset.bk; if (!k) return;
+  $('#backup-hint').classList.add('hidden');
+  await setSetting('backupNudged', Date.now());
+  if (k === 'now') await backupAll();
+});
+
+async function backupAll() {
+  if (Player.game) await Player.flushSave(true);
+  const games = await DB.all('games'); let n = 0;
+  for (const g of games) for (const pr of await Profiles.list()) { const s = await DB.get('saves', Profiles.sk(g, pr.key)); if (s && s.data) { await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (pr.name ? ' - ' + pr.name : '') + '.sav'); n++; } }
+  if (!n) alert('No saves yet.');
+  if (n) await BackupNudge.done();
+}
 async function exportSave(g) {
   if (Player.game && Player.game.id === g.id) await Player.flushSave(true);
   const prof = await Profiles.current();
   const s = await DB.get('saves', await Profiles.saveKey(g));
   if (!s || !s.data) { alert('No save for this game yet' + (prof.name ? ' for ' + prof.name : '') + '.'); return; }
   await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (prof.name ? ' - ' + prof.name : '') + '.sav');
+  await BackupNudge.done();
 }
 
 // ------------------------------------------------------------------ Kestrel Blue builder (your ROM stays on this device)
@@ -1664,11 +1696,7 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   if (act === 'close') closeSheets();
   else if (act === 'clear-ctrkeys') { await DB.del('settings', 'ctr-keys'); $('#ctrkeys-status').textContent = 'Not set: encrypted 3DS games can\'t start.'; }
   else if (act === 'clear-bios') { await DB.del('settings', 'gba-bios'); $('#bios-status').textContent = 'Not set: the built-in replacement is used.'; }
-  else if (act === 'backup') {
-    const games = await DB.all('games'); let n = 0;
-    for (const g of games) for (const pr of await Profiles.list()) { const s = await DB.get('saves', Profiles.sk(g, pr.key)); if (s && s.data) { await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (pr.name ? ' - ' + pr.name : '') + '.sav'); n++; } }
-    if (!n) alert('No saves yet.');
-  }
+  else if (act === 'backup') await backupAll();
 });
 
 // ------------------------------------------------------------------ tap to walk (Pokémon Gen 1 + Gen 3)
@@ -2017,6 +2045,7 @@ const DsTouch = {
   if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $('#install-hint').classList.remove('hidden');
   await Library.render();
   await ProfileUI.startup();
+  BackupNudge.check().catch(() => {});
   if (!(await setting('setupShown', false)) && !(await DB.all('games')).length) { await setSetting('setupShown', true); Setup.open(); }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});

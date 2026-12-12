@@ -1,29 +1,115 @@
-MIT License
+Kestrel Non-Commercial License, version 1.0
 
-Copyright (c) 2026 The Kestrel authors
+Copyright (c) 2026 ChrisFost (the Kestrel author) and the Kestrel contributors.
+https://github.com/ChrisFost/kestrel-web
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Kestrel must stay free. You may use it, study it, change it and share it, but nobody may make money
+from it in any way, and every copy or changed version that is shared must stay free and open under
+these same terms. Plain-language summary only; the numbered terms below are what apply.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Definitions
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   "Licensor" means ChrisFost, the author of Kestrel, and anyone the Licensor names in writing to act
+   for them.
+   "Software" means Kestrel's own source code, documentation and build files in this repository, and
+   any program compiled or built from them (for example the WebAssembly cores and the PC program),
+   except the third-party parts listed in NOTICE.md, which keep their own licenses.
+   "Modified Version" means the Software with any change, addition or removal, any work that contains
+   or is derived from the Software or a substantial part of it, and any translation or port of it.
+   "Distribute" means giving a copy to anyone else in any form, including publishing it for download
+   and making it available to others over a network (for example hosting the web app on a website).
+   "You" means the person or organization exercising rights under this license.
 
----
-This license covers Kestrel's own code (the emulator, the web app, the relay and the
-Kestrel Blue tools). It does not cover third-party parts:
-- kestrel-blue/source/*.diff and the .ips patches change PureRGB (by Vortyne, built on
-  pret/pokered). Those projects keep their own terms; see their repositories.
-- app/editor and other files that say otherwise in their header.
-- No game data, ROMs, BIOS files or saves are included or licensed here.
+2. What you may do
+
+   Subject to all of these terms, the Licensor grants you a worldwide, royalty-free, non-exclusive
+   license to use, run, copy, study, modify and Distribute the Software and Modified Versions, for
+   Non-Commercial purposes only.
+
+3. Non-Commercial means no money, of any kind
+
+   You may not, without the Licensor's prior written permission:
+   a. sell, rent, lease or license the Software, a Modified Version, a compiled build or any part of
+      them, alone or bundled with anything else (including devices, other software or game content);
+   b. charge any fee for downloading, installing, accessing, hosting or using them, including
+      subscriptions, paywalls, "premium" features, unlock codes or paid support;
+   c. run the Software or a Modified Version as, or inside, a service or product that is offered for
+      money or that makes money, including through advertising, sponsorship, affiliate links,
+      in-app purchases, data collection or sale of user data;
+   d. ask for or accept donations, tips or other payment in connection with the Software or a
+      Modified Version;
+   e. use the Software or a Modified Version inside a business for its commercial operations.
+   Personal use, use by friends and family, education, research, archiving and preservation, and use
+   by schools, libraries and non-profit organizations are allowed, as long as no money is made from
+   the Software. Paying ordinary costs yourself (your own hosting bill, for example) is fine.
+
+4. Share-alike: every shared version stays free and open
+
+   If you Distribute the Software or a Modified Version, you must:
+   a. license it to everyone only under this license (the same version, or a later version published
+      by the Licensor), with no added terms, restrictions or fees;
+   b. include a copy of this license and NOTICE.md, and keep every copyright, license and attribution
+      notice in the Software;
+   c. make the complete, corresponding source code of what you Distribute available to everyone, free
+      of charge, in the same place or through a clearly marked link, for as long as you Distribute it;
+   d. clearly say that your version has been changed, what was changed in general terms, and that it
+      is not the official Kestrel;
+   e. not use technical measures (such as encryption, obfuscation or locked builds) to stop others
+      from exercising the rights this license gives them.
+   Closed-source, proprietary or differently licensed versions of the Software are not allowed.
+
+5. Attribution
+
+   Keep the name Kestrel, the copyright line above and a link to the original repository in your
+   documentation and in any "about" or credits screen. You may not use the Licensor's name or the
+   Kestrel name to suggest that the Licensor endorses your version.
+
+6. Contributions
+
+   Unless you say otherwise in writing when you submit it, anything you submit for inclusion in the
+   official Kestrel (a "Contribution", for example a pull request, patch or issue attachment):
+   a. is your own work, or you have the right to submit it under these terms;
+   b. is licensed to everyone under this license; and
+   c. is also licensed to the Licensor under a perpetual, worldwide, irrevocable, royalty-free license
+      to use, modify, Distribute and sublicense it as part of Kestrel, including under other terms the
+      Licensor chooses, so the Licensor can keep maintaining and distributing Kestrel.
+   You keep the copyright in your Contribution. See CONTRIBUTING.md.
+
+7. Commercial use needs written permission
+
+   Any use not allowed by section 3 requires a separate written agreement signed by the Licensor.
+   Only the Licensor may grant it. Nothing in this license is such a permission.
+
+8. Patents
+
+   The Licensor grants you a license, under any patents the Licensor can license that the Software
+   infringes, to do what this license allows. If you start a lawsuit claiming that the Software
+   infringes a patent, every license you have under this license ends.
+
+9. Ending of this license
+
+   If you break any of these terms, your license ends automatically. If you stop the violation and
+   fix it within 30 days after you first learn of it, your license is restored, but only once. Copies
+   others received from you before your license ended keep their licenses as long as those people
+   follow these terms.
+
+10. Game content is not included
+
+   No games, ROMs, BIOS or firmware files, keys or saves are included or licensed. Kestrel is for use
+   with games you own and dumped yourself. Game names are trademarks of their owners.
+
+11. No warranty, no liability
+
+   The Software is provided "as is", without any warranty of any kind, express or implied, including
+   merchantability, fitness for a particular purpose and non-infringement. To the fullest extent the
+   law allows, the Licensor and contributors are not liable for any claim, damages (including lost
+   saves or data) or other liability arising from the Software or its use.
+
+12. Earlier versions
+
+   Some earlier versions of this repository were published under the MIT license. Copies of those
+   earlier versions that someone already received keep that license. Every version published from
+   the date this license was added (December 2026) onward is under this license only.
+
+Not an open-source license: because it forbids commercial use, this license does not meet the Open
+Source Definition. Kestrel is "source-available and free", not "open source" in the OSI sense.
