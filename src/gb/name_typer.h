@@ -4,6 +4,7 @@
 // The letter grid is read from the screen, so changed alphabets (PureRGB digits) work too.
 #pragma once
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <string>
 #include <vector>
@@ -116,9 +117,11 @@ private:
     std::deque<Step> q_;
 
     // wNamingScreenNameLength / wNamingScreenType (same addresses in Red/Blue and PureRGB).
-    static constexpr uint16_t kNameLength = 0xCEE9, kNameType = 0xD07D;
+    // (Yellow keeps the type one byte lower: pret pokeyellow symbols)
+    static constexpr uint16_t kNameLength = 0xCEE9, kNameTypeRB = 0xD07D, kNameTypeY = 0xD07C;
+    static uint16_t name_type_addr(GameBoy& g) { const auto& r = g.cart.rom(); return r.size() > 0x142 && !memcmp(&r[0x134], "POKEMON YELLOW", 14) ? kNameTypeY : kNameTypeRB; }
     static bool name_full(GameBoy& g) {
-        uint8_t t = g.peek(kNameType), len = g.peek(kNameLength);
+        uint8_t t = g.peek(name_type_addr(g)), len = g.peek(kNameLength);
         int max = t == 4 ? 5 : t >= 2 ? 10 : 7;   // box (PureRGB) / Pokémon or ball / player or rival
         return len >= max;
     }

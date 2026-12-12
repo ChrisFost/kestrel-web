@@ -2,70 +2,169 @@
 // Names, addresses and Claude's guide text only; game data is read from the ROM at runtime.
 namespace gen1data {
 // species names by internal index
-static const char* const kSpecies[256] = {"","Rhydon","Kangaskhan","Nidoran M","Clefairy","Spearow","Voltorb","Nidoking","Slowbro","Ivysaur","Exeggutor","Lickitung","Exeggcute","Grimer","Gengar","Nidoran F","Nidoqueen","Cubone","Rhyhorn","Lapras","Arcanine","Mew","Gyarados","Shellder","Tentacool","Gastly","Scyther","Staryu","Blastoise","Pinsir","Tangela","Torched","","Growlithe","Onix","Fearow","Pidgey","Slowpoke","Kadabra","Graveler","Chansey","Machoke","Mr.Mime","Hitmonlee","Hitmonchan","Arbok","Parasect","Psyduck","Drowzee","Golem","Irradiated","Magmar","Magmar","Electabuzz","Magneton","Koffing","Magneton","Mankey","Seel","Diglett","Tauros","","","","Farfetch'D","Venonat","Dragonite","","","","Doduo","Poliwag","Jynx","Moltres","Articuno","Zapdos","Ditto","Meowth","Krabby","","","","Vulpix","Ninetales","Pikachu","Raichu","Chunky","","Dratini","Dragonair","Kabuto","Kabutops","Horsea","Seadra","Dragonair","","Sandshrew","Sandslash","Omanyte","Omastar","Jigglypuff","Wigglytuff","Eevee","Flareon","Jolteon","Vaporeon","Machop","Zubat","Ekans","Paras","Poliwhirl","Poliwrath","Weedle","Kakuna","Beedrill","Painless","Dodrio","Primeape","Dugtrio","Venomoth","Dewgong","","","Caterpie","Metapod","Butterfree","Machamp","","Golduck","Hypno","Golbat","Mewtwo","Snorlax","Magikarp","The Maw","","Muk","","Kingler","Cloyster","","Electrode","Clefable","Weezing","Persian","Marowak","Weezing","Haunter","Abra","Alakazam","Pidgeotto","Pidgeot","Starmie","Bulbasaur","Venusaur","Tentacruel","","Goldeen","Seaking","","","","","Ponyta","Rapidash","Rattata","Raticate","Nidorino","Nidorina","Geodude","Porygon","Aerodactyl","Onix","Magnemite","Mewtwo","Haunter","Charmander","Squirtle","Charmeleon","Wartortle","Charizard","Missingno.","","","","Oddish","Gloom","Vileplume","Bellsprout","Weepinbell","Victreebel","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","",""};
-static const char* const kMoves[256] = {"","Pound","Karate Chop","Doubleslap","Comet Punch","Mega Punch","Pay Day","Fire Punch","Ice Punch","Thunderpunch","Scratch","Vicegrip","Guillotine","Roost","Swords Dance","Cut","Gust","Wing Attack","Whirlwind","Fly","Bind","Filthy Slam","Vine Whip","Stomp","Double Kick","Mega Kick","Jump Kick","Rolling Kick","Sand-Attack","Headbutt","Horn Attack","Fury Attack","Horn Drill","Tackle","Body Slam","Wrap","Heat Rush","Thrash","Double-Edge","Tail Whip","Poison Sting","Twineedle","Pin Missile","Leer","Bite","Growl","Roar","Sing","Supersonic","Sonicboom","Disable","Acid","Ember","Flamethrower","Mist","Water Gun","Hydro Pump","Surf","Ice Beam","Blizzard","Psybeam","Bubblebeam","Aurora Beam","Hyper Beam","Peck","Drill Peck","Submission","Low Kick","Drain Punch","Seismic Toss","Strength","Absorb","Mega Drain","Leech Seed","Growth","Razor Leaf","Solarbeam","Poisonpowder","Stun Spore","Sleep Powder","Petal Dance","String Shot","Dragon Rage","Fire Spin","Thundershock","Thunderbolt","Thunder Wave","Thunder","Rock Throw","Earthquake","Fissure","Dig","Toxic","Confusion","Psychic","Hypnosis","Meditate","Agility","Quick Attack","Rage","Teleport","Night Shade","Mimic","Screech","Double Team","Recover","Harden","Minimize","Smokescreen","Confuse Ray","Withdraw","Defense Curl","Barrier","Light Screen","Haze","Reflect","Focus Energy","Bide","Metronome","Mirror Move","Selfdestruct","Egg Bomb","Lick","Smog","Sludge","Bone Club","Fire Blast","Waterfall","Clamp","Swift","Skull Bash","Spike Cannon","Siphon Snag","Amnesia","Firewall","Softboiled","Hi Jump Kick","Glare","Dream Eater","Poison Gas","Barrage","Leech Life","Lovely Kiss","Sky Attack","Transform","Bubble","Dizzy Punch","Spore","Flash","Psywave","Splash","Acid Armor","Crabhammer","Explosion","Dust Claw","Bonemerang","Rest","Rock Slide","Hyper Fang","Sharpen","Conversion","Tri Attack","Super Fang","Slash","Substitute","Struggle","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","",""};
+static const char* kSpecies[256];   // names for the running game (PureRGB table or read from the ROM)
+static const char* const kSpeciesPure[256] = {"","Rhydon","Kangaskhan","Nidoran M","Clefairy","Spearow","Voltorb","Nidoking","Slowbro","Ivysaur","Exeggutor","Lickitung","Exeggcute","Grimer","Gengar","Nidoran F","Nidoqueen","Cubone","Rhyhorn","Lapras","Arcanine","Mew","Gyarados","Shellder","Tentacool","Gastly","Scyther","Staryu","Blastoise","Pinsir","Tangela","Torched","","Growlithe","Onix","Fearow","Pidgey","Slowpoke","Kadabra","Graveler","Chansey","Machoke","Mr.Mime","Hitmonlee","Hitmonchan","Arbok","Parasect","Psyduck","Drowzee","Golem","Irradiated","Magmar","Magmar","Electabuzz","Magneton","Koffing","Magneton","Mankey","Seel","Diglett","Tauros","","","","Farfetch'D","Venonat","Dragonite","","","","Doduo","Poliwag","Jynx","Moltres","Articuno","Zapdos","Ditto","Meowth","Krabby","","","","Vulpix","Ninetales","Pikachu","Raichu","Chunky","","Dratini","Dragonair","Kabuto","Kabutops","Horsea","Seadra","Dragonair","","Sandshrew","Sandslash","Omanyte","Omastar","Jigglypuff","Wigglytuff","Eevee","Flareon","Jolteon","Vaporeon","Machop","Zubat","Ekans","Paras","Poliwhirl","Poliwrath","Weedle","Kakuna","Beedrill","Painless","Dodrio","Primeape","Dugtrio","Venomoth","Dewgong","","","Caterpie","Metapod","Butterfree","Machamp","","Golduck","Hypno","Golbat","Mewtwo","Snorlax","Magikarp","The Maw","","Muk","","Kingler","Cloyster","","Electrode","Clefable","Weezing","Persian","Marowak","Weezing","Haunter","Abra","Alakazam","Pidgeotto","Pidgeot","Starmie","Bulbasaur","Venusaur","Tentacruel","","Goldeen","Seaking","","","","","Ponyta","Rapidash","Rattata","Raticate","Nidorino","Nidorina","Geodude","Porygon","Aerodactyl","Onix","Magnemite","Mewtwo","Haunter","Charmander","Squirtle","Charmeleon","Wartortle","Charizard","Missingno.","","","","Oddish","Gloom","Vileplume","Bellsprout","Weepinbell","Victreebel","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","",""};
+static const char* kMoves[256];   // names for the running game (PureRGB table or read from the ROM)
+static const char* const kMovesPure[256] = {"","Pound","Karate Chop","Doubleslap","Comet Punch","Mega Punch","Pay Day","Fire Punch","Ice Punch","Thunderpunch","Scratch","Vicegrip","Guillotine","Roost","Swords Dance","Cut","Gust","Wing Attack","Whirlwind","Fly","Bind","Filthy Slam","Vine Whip","Stomp","Double Kick","Mega Kick","Jump Kick","Rolling Kick","Sand-Attack","Headbutt","Horn Attack","Fury Attack","Horn Drill","Tackle","Body Slam","Wrap","Heat Rush","Thrash","Double-Edge","Tail Whip","Poison Sting","Twineedle","Pin Missile","Leer","Bite","Growl","Roar","Sing","Supersonic","Sonicboom","Disable","Acid","Ember","Flamethrower","Mist","Water Gun","Hydro Pump","Surf","Ice Beam","Blizzard","Psybeam","Bubblebeam","Aurora Beam","Hyper Beam","Peck","Drill Peck","Submission","Low Kick","Drain Punch","Seismic Toss","Strength","Absorb","Mega Drain","Leech Seed","Growth","Razor Leaf","Solarbeam","Poisonpowder","Stun Spore","Sleep Powder","Petal Dance","String Shot","Dragon Rage","Fire Spin","Thundershock","Thunderbolt","Thunder Wave","Thunder","Rock Throw","Earthquake","Fissure","Dig","Toxic","Confusion","Psychic","Hypnosis","Meditate","Agility","Quick Attack","Rage","Teleport","Night Shade","Mimic","Screech","Double Team","Recover","Harden","Minimize","Smokescreen","Confuse Ray","Withdraw","Defense Curl","Barrier","Light Screen","Haze","Reflect","Focus Energy","Bide","Metronome","Mirror Move","Selfdestruct","Egg Bomb","Lick","Smog","Sludge","Bone Club","Fire Blast","Waterfall","Clamp","Swift","Skull Bash","Spike Cannon","Siphon Snag","Amnesia","Firewall","Softboiled","Hi Jump Kick","Glare","Dream Eater","Poison Gas","Barrage","Leech Life","Lovely Kiss","Sky Attack","Transform","Bubble","Dizzy Punch","Spore","Flash","Psywave","Splash","Acid Armor","Crabhammer","Explosion","Dust Claw","Bonemerang","Rest","Rock Slide","Hyper Fang","Sharpen","Conversion","Tri Attack","Super Fang","Slash","Substitute","Struggle","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","",""};
 static const char* const kTypes[32] = {"Normal","Fighting","Flying","Poison","Ground","Rock","???","Bug","Ghost","Crystal","Bonemerang","","","","","","","Tri","Floating","Magma","Fire","Water","Grass","Electric","Psychic","Ice","Dragon","","","","",""};
 static const char* const kMaps[256] = {"Pallet Town","Viridian City","Pewter City","Cerulean City","Lavender Town","Vermilion City","Celadon City","Saffron City","Fuchsia City","Cinnabar Island","Indigo Plateau","Unused Map 0B","Route 1","Route 2","Route 3","Route 4","Route 5","Route 6","Route 7","Route 8","Route 9","Route 10","Route 11","Route 12","Route 13","Route 14","Route 15","Route 16","Route 17","Route 18","Route 19","Route 20","Route 21","Route 22","Route 23","Route 24","Route 25","Reds House 1F","Reds House 2F","Blues House","Oaks Lab","Viridian Pokecenter","Viridian Mart","Viridian School House","Viridian Nickname House","Viridian Gym","Digletts Cave Route 2","Viridian Forest North Gate","Route 2 Trade House","Route 2 Gate","Viridian Forest South Gate","Viridian Forest","Museum 1F","Museum 2F","Pewter Gym","Pewter Nidoran House","Pewter Mart","Pewter Speech House","Pewter Pokecenter","Mt. Moon 1F","Mt. Moon B1F","Mt. Moon B2F","Cerulean Trashed House","Cerulean Trade House","Cerulean Pokecenter","Cerulean Gym","Bike Shop","Cerulean Mart","Mt. Moon Pokecenter","Power Plant Roof","Route 5 Gate","Underground Path Route 5","Daycare","Route 6 Gate","Underground Path Route 6","Vermilion Fitness Club","Route 7 Gate","Underground Path Route 7","Celadon Back Alley","Route 8 Gate","Underground Path Route 8","Rock Tunnel Pokecenter","Rock Tunnel 1F","Power Plant","Route 11 Gate 1F","Digletts Cave Route 11","Route 11 Gate 2F","Route 12 Gate 1F","Bills House","Vermilion Pokecenter","Pokemon Fan Club","Vermilion Mart","Vermilion Gym","Vermilion Pidgey House","Vermilion Dock","S.S. Anne 1F","S.S. Anne 2F","S.S. Anne 3F","S.S. Anne B1F","S.S. Anne Bow","S.S. Anne Kitchen","S.S. Anne Captains Room","S.S. Anne 1F Rooms","S.S. Anne 2F Rooms","S.S. Anne B1F Rooms","Cerulean Old Rod House","Cerulean Rocket House 1F","Cerulean Rocket House B1F","Victory Road 1F","Viridian School House B1F","Bills Garden","Secret Lab","Pokemon Tower B1F","Lances Room","Champ Arena","Diamond Mine","Cinnabar Volcano","Cinnabar Volcano West","Hall Of Fame","Underground Path North South","Champions Room","Underground Path West East","Celadon Mart 1F","Celadon Mart 2F","Celadon Mart 3F","Celadon Mart 4F","Celadon Mart Roof","Celadon Mart Elevator","Celadon Mansion 1F","Celadon Mansion 2F","Celadon Mansion 3F","Celadon Mansion Roof","Celadon Mansion Roof House","Celadon Pokecenter","Celadon Gym","Game Corner","Celadon Mart 5F","Game Corner Prize Room","Celadon Diner","Celadon Chief House","Celadon Hotel","Lavender Pokecenter","Pokemon Tower 1F","Pokemon Tower 2F","Pokemon Tower 3F","Pokemon Tower 4F","Pokemon Tower 5F","Pokemon Tower 6F","Pokemon Tower 7F","Mr Fujis House","Lavender Mart","Lavender Cubone House","Fuchsia Mart","Fuchsia Bills Grandpas House","Fuchsia Pokecenter","Wardens House","Safari Zone Gate","Fuchsia Gym","Fuchsia Meeting Room","Seafoam Islands B1F","Seafoam Islands B2F","Seafoam Islands B3F","Seafoam Islands B4F","Vermilion Old Rod House","Fuchsia Good Rod House","Pokemon Mansion 1F","Cinnabar Gym","Cinnabar Lab","Cinnabar Lab Trade Room","Cinnabar Lab Metronome Room","Cinnabar Lab Fossil Room","Cinnabar Pokecenter","Cinnabar Mart","Type Guys House","Indigo Plateau Lobby","Copycats House 1F","Copycats House 2F","Fighting Dojo","Saffron Gym","Saffron Pidgey House","Saffron Mart","Silph Co 1F","Saffron Pokecenter","Mr Psychics House","Route 15 Gate 1F","Route 15 Gate 2F","Route 16 Gate 1F","Route 16 Gate 2F","Route 16 Fly House","Route 12 Super Rod House","Route 18 Gate 1F","Route 18 Gate 2F","Seafoam Islands 1F","Route 22 Gate","Victory Road 2F","Route 12 Gate 2F","Vermilion Trade House","Digletts Cave","Victory Road 3F","Rocket Hideout B1F","Rocket Hideout B2F","Rocket Hideout B3F","Rocket Hideout B4F","Rocket Hideout Elevator","Fuchsia Tree Deleter House","Fossil Guys House","Unused Map Ce","Silph Co 2F","Silph Co 3F","Silph Co 4F","Silph Co 5F","Silph Co 6F","Silph Co 7F","Silph Co 8F","Pokemon Mansion 2F","Pokemon Mansion 3F","Pokemon Mansion B1F","Safari Zone East","Safari Zone North","Safari Zone West","Safari Zone Center","Safari Zone Center Rest House","Safari Zone Secret House","Safari Zone West Rest House","Safari Zone East Rest House","Safari Zone North Rest House","Cerulean Cave 2F","Cerulean Cave B1F","Cerulean Cave 1F","Name Raters House","Cerulean Badge House","Cerulean Ball Designer","Rock Tunnel B1F","Silph Co 9F","Silph Co 10F","Silph Co 11F","Silph Co Elevator","Unused Map Ed","Unused Map Ee","Trade Center","Colosseum","Unused Map F1","Unused Map F2","Unused Map F3","Unused Map F4","Loreleis Room","Brunos Room","Agathas Room","","","","","","","",""};
-static const char* const kItems[256] = {"","Master Ball","Ultra Ball","Great Ball","Poke Ball","Hyper Ball","Bicycle","Surfboard","Safari Ball","Pokedex","Moon Stone","Antidote","Burn Heal","Ice Heal","Awakening","Parlyz Heal","Full Restore","Max Potion","Hyper Potion","Super Potion","Potion","Safari Bait","Safari Rock","Old Coin","Topsecretkey","Camera","Unused Item4","Unused Item5","Unused Item6","Escape Rope","Repel","Old Amber","Fire Stone","Thunder Stone","Water Stone","HP Up","Protein","Iron","Carbos","Calcium","Rare Candy","Dome Fossil","Helix Fossil","Secret Key","Pocket Abra","Bike Voucher","X Accuracy","Leaf Stone","Card Key","Nugget","Apex Chip","Poke Doll","Full Heal","Revive","Max Revive","Guard Spec","Super Repel","Max Repel","Dire Hit","Coin","Fresh Water","Soda Pop","Lemonade","S S Ticket","Gold Teeth","X Attack","X Defend","X Speed","X Special","Lost Wallet","Oaks Parcel","Itemfinder","Silph Scope","Poke Flute","Lift Key","Booster Chip","Old Rod","Good Rod","Super Rod","PP Up","Ether","Max Ether","Elixer","Max Elixer","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","HM Cut","HM Fly","HM Surf","HM Strength","HM Flash","TM Ice Punch","TM Razor Wind","TM Leech Seed","TM Pin Missile","TM Fire Punch","TM Toxic","TM Horn Drill","TM Body Slam","TM Slash","TM Double Edge","TM Bubblebeam","TM Aurora Beam","TM Ice Beam","TM Blizzard","TM Hyper Beam","TM Amnesia","TM Hi Jump Kick","TM Thunderpunch","TM Rolling Kick","TM Barrier","TM Razor Leaf","TM Solarbeam","TM Dragon Rage","TM Thunderbolt","TM Thunder","TM Earthquake","TM Crabhammer","TM Dig","TM Psychic M","TM Mega Drain","TM Kinesis","TM Swords Dance","TM Reflect","TM Bide","TM Agility","TM Barrage","TM Flamethrower","TM Fire Blast","TM Slam","TM Karate Chop","TM Meditate","TM Lovely Kiss","TM Sky Attack","TM Light Screen","TM Thunder Wave","TM Psybeam","TM Sludge","TM Rock Slide","TM Glare","TM Substitute","","","","",""};
+static const char* kItems[256];   // names for the running game (PureRGB table or read from the ROM)
+static const char* const kItemsPure[256] = {"","Master Ball","Ultra Ball","Great Ball","Poke Ball","Hyper Ball","Bicycle","Surfboard","Safari Ball","Pokedex","Moon Stone","Antidote","Burn Heal","Ice Heal","Awakening","Parlyz Heal","Full Restore","Max Potion","Hyper Potion","Super Potion","Potion","Safari Bait","Safari Rock","Old Coin","Topsecretkey","Camera","Unused Item4","Unused Item5","Unused Item6","Escape Rope","Repel","Old Amber","Fire Stone","Thunder Stone","Water Stone","HP Up","Protein","Iron","Carbos","Calcium","Rare Candy","Dome Fossil","Helix Fossil","Secret Key","Pocket Abra","Bike Voucher","X Accuracy","Leaf Stone","Card Key","Nugget","Apex Chip","Poke Doll","Full Heal","Revive","Max Revive","Guard Spec","Super Repel","Max Repel","Dire Hit","Coin","Fresh Water","Soda Pop","Lemonade","S S Ticket","Gold Teeth","X Attack","X Defend","X Speed","X Special","Lost Wallet","Oaks Parcel","Itemfinder","Silph Scope","Poke Flute","Lift Key","Booster Chip","Old Rod","Good Rod","Super Rod","PP Up","Ether","Max Ether","Elixer","Max Elixer","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","","HM Cut","HM Fly","HM Surf","HM Strength","HM Flash","TM Ice Punch","TM Razor Wind","TM Leech Seed","TM Pin Missile","TM Fire Punch","TM Toxic","TM Horn Drill","TM Body Slam","TM Slash","TM Double Edge","TM Bubblebeam","TM Aurora Beam","TM Ice Beam","TM Blizzard","TM Hyper Beam","TM Amnesia","TM Hi Jump Kick","TM Thunderpunch","TM Rolling Kick","TM Barrier","TM Razor Leaf","TM Solarbeam","TM Dragon Rage","TM Thunderbolt","TM Thunder","TM Earthquake","TM Crabhammer","TM Dig","TM Psychic M","TM Mega Drain","TM Kinesis","TM Swords Dance","TM Reflect","TM Bide","TM Agility","TM Barrage","TM Flamethrower","TM Fire Blast","TM Slam","TM Karate Chop","TM Meditate","TM Lovely Kiss","TM Sky Attack","TM Light Screen","TM Thunder Wave","TM Psybeam","TM Sludge","TM Rock Slide","TM Glare","TM Substitute","","","","",""};
 static const int kClassicSpecialFromType = 20;
 static const bool kSplitSpecial[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0,1,1,1,0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,1,1,0,0,0,1,0,0,0,1,0,1,1,1,1,0,1,0,0,0,0,0,1,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,0,1,0,0,0,0,1,0,0,0,1,1,0,0,0,0,0,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 static const int kSlotPct[10] = {20,20,15,10,10,10,5,5,4,1};
 struct RomKey { const char* key; int variant; }; // 0 classic, 1 split
 static const RomKey kKeys[] = {{"POKEMON BLUE-919e",0},{"POKEMON BLUE-90df",0},{"POKEMON BLUE-a677",1},{"POKEMON BLUE-a5b8",1}};
-static const uint32_t kRMapHeaderBanks = 0x03423B;
-static const uint32_t kRMapHeaderPointers = 0x0001A7;
-static const uint32_t kRTilesets = 0x03483B;
-static const uint32_t kRCheckTilePassable = 0x334000;
-static const uint32_t kRBaseStats = 0x2C6445;
-static const uint32_t kRPokedexOrder = 0x105155;
-static const uint32_t kRMoves = 0x0E458D;
-static const uint32_t kRTypeEffects = 0x0F645A;
-static const uint32_t kRLedgeTiles = 0x066FDB;
-static const uint32_t kRTilePairCollisionsLand = 0x000B6F;
-static const uint16_t kwCurMap = 0xD366;
-static const uint16_t kwBoxCount = 0xDA88;
-static const uint16_t kwBoxSpecies = 0xDA89;
-static const uint16_t kwCurrentBoxNum = 0xD5A8;
-static const uint16_t kwPartyCount = 0xD16B;
-static const uint16_t kwPartySpecies = 0xD16C;
-static const uint16_t kwPartyMons = 0xD173;
-static const uint16_t kwPartyMonNicks = 0xD2BD;
-static const uint16_t kwIsInBattle = 0xD057;
-static const uint16_t kwBattleMon = 0xD014;
-static const uint16_t kwEnemyMon = 0xCFE3;
-static const uint16_t kwBattleMonNick = 0xD009;
-static const uint16_t kwEnemyMonNick = 0xCFD8;
-static const uint16_t kwPokedexOwned = 0xD2FF;
-static const uint16_t kwPokedexSeen = 0xD312;
-static const uint16_t kwPlayerMoney = 0xD34F;
-static const uint16_t kwObtainedBadges = 0xD35E;
-static const uint16_t kwGrassRate = 0xD88F;
-static const uint16_t kwGrassMons = 0xD890;
-static const uint16_t kwWaterRate = 0xD8AC;
-static const uint16_t kwWaterMons = 0xD8AD;
-static const uint16_t kwOverworldMap = 0xC6E8;
-static const uint16_t kwCurMapTileset = 0xD36F;
-static const uint16_t kwCurMapHeight = 0xD370;
-static const uint16_t kwCurMapWidth = 0xD371;
-static const uint16_t kwYCoord = 0xD369;
-static const uint16_t kwXCoord = 0xD36A;
-static const uint16_t kwNumberOfWarps = 0xD3B6;
-static const uint16_t kwWarpEntries = 0xD3B7;
-static const uint16_t kwLastMap = 0xD36D;
-static const uint16_t kwSpriteStateData1 = 0xC100;
-static const uint16_t kwSpriteStateData2 = 0xC200;
-static const uint16_t kwToggleableObjectFlags = 0xD5AE;
-static const uint16_t kwExtraToggleableObjectFlags = 0xD325;
-static const uint16_t kwSpriteToggleableObjectIndices = 0xD5D6;
-static const uint16_t kwEventFlags = 0xD74F;
-static const uint16_t kwNumBagItems = 0xD542;
-static const uint16_t kwBagItems = 0xD543;
-static const uint16_t kwWalkBikeSurfState = 0xD708;
-static const uint16_t kwTileMap = 0xC3A0;
-static const uint16_t kwMovementFlags = 0xD73E;
-static const uint16_t kwNumSprites = 0xD4E9;
-static const int kEventExtraToggleable = 7;
-static const int kSpritePokeBall = 0x61, kSpriteBoulder = 0x63;
+// Per-version addresses (ROM labels as bank<<16|addr, WRAM addresses). PureRGB builds use their own;
+// Red, Blue and Yellow come from the public disassemblies (pret symbols branches).
+struct G1Syms {
+    uint32_t f_kRMapHeaderBanks;
+    uint32_t f_kRMapHeaderPointers;
+    uint32_t f_kRTilesets;
+    uint32_t f_kRCheckTilePassable;
+    uint32_t f_kRBaseStats;
+    uint32_t f_kRPokedexOrder;
+    uint32_t f_kRMoves;
+    uint32_t f_kRTypeEffects;
+    uint32_t f_kRLedgeTiles;
+    uint32_t f_kRTilePairCollisionsLand;
+    uint32_t f_kRMonsterNames;
+    uint32_t f_kRMoveNames;
+    uint32_t f_kRItemNames;
+    uint16_t f_kwCurMap;
+    uint16_t f_kwBoxCount;
+    uint16_t f_kwBoxSpecies;
+    uint16_t f_kwCurrentBoxNum;
+    uint16_t f_kwPartyCount;
+    uint16_t f_kwPartySpecies;
+    uint16_t f_kwPartyMons;
+    uint16_t f_kwPartyMonNicks;
+    uint16_t f_kwIsInBattle;
+    uint16_t f_kwBattleMon;
+    uint16_t f_kwEnemyMon;
+    uint16_t f_kwBattleMonNick;
+    uint16_t f_kwEnemyMonNick;
+    uint16_t f_kwPokedexOwned;
+    uint16_t f_kwPokedexSeen;
+    uint16_t f_kwPlayerMoney;
+    uint16_t f_kwObtainedBadges;
+    uint16_t f_kwGrassRate;
+    uint16_t f_kwGrassMons;
+    uint16_t f_kwWaterRate;
+    uint16_t f_kwWaterMons;
+    uint16_t f_kwOverworldMap;
+    uint16_t f_kwCurMapTileset;
+    uint16_t f_kwCurMapHeight;
+    uint16_t f_kwCurMapWidth;
+    uint16_t f_kwYCoord;
+    uint16_t f_kwXCoord;
+    uint16_t f_kwNumberOfWarps;
+    uint16_t f_kwWarpEntries;
+    uint16_t f_kwLastMap;
+    uint16_t f_kwSpriteStateData1;
+    uint16_t f_kwSpriteStateData2;
+    uint16_t f_kwToggleableObjectFlags;
+    uint16_t f_kwExtraToggleableObjectFlags;
+    uint16_t f_kwSpriteToggleableObjectIndices;
+    uint16_t f_kwEventFlags;
+    uint16_t f_kwNumBagItems;
+    uint16_t f_kwBagItems;
+    uint16_t f_kwWalkBikeSurfState;
+    uint16_t f_kwTileMap;
+    uint16_t f_kwMovementFlags;
+    uint16_t f_kwNumSprites;
+    uint16_t f_kwWalkCounter;
+    uint16_t f_kwJoyIgnore;
+    uint16_t f_kwStatusFlags5;
+    uint16_t f_kwPlayerFacing;
+    uint16_t f_kwCurrentMenuItem;
+    uint16_t f_kwPlayerBattleStatus3;
+    uint16_t f_kwEnemyBattleStatus3;
+    uint16_t f_kwPlayerName;
+    uint16_t f_kwMainDataStart;
+    uint16_t f_kwPartyDataStart;
+    uint16_t f_kwBoxDataStart;
+    int base_stats_size; uint32_t mew_base_stats;   // 35 in PureRGB, 28 in the originals; Red/Blue keep Mew apart
+    bool toggle_pairs;    // vanilla: wToggleableObjectList is (sprite slot, toggle id) pairs; PureRGB: one index per slot
+    int extra_toggle_event, sprite_ball, sprite_boulder;
+};
+static const G1Syms kSyms_pure = {.f_kRMapHeaderBanks = 0x03423B, .f_kRMapHeaderPointers = 0x0001A7, .f_kRTilesets = 0x03483B, .f_kRCheckTilePassable = 0x334000, .f_kRBaseStats = 0x2C6445, .f_kRPokedexOrder = 0x105155, .f_kRMoves = 0x0E458D, .f_kRTypeEffects = 0x0F645A, .f_kRLedgeTiles = 0x066FDB, .f_kRTilePairCollisionsLand = 0x000B6F, .f_kRMonsterNames = 0, .f_kRMoveNames = 0, .f_kRItemNames = 0, .f_kwCurMap = 0xD366, .f_kwBoxCount = 0xDA88, .f_kwBoxSpecies = 0xDA89, .f_kwCurrentBoxNum = 0xD5A8, .f_kwPartyCount = 0xD16B, .f_kwPartySpecies = 0xD16C, .f_kwPartyMons = 0xD173, .f_kwPartyMonNicks = 0xD2BD, .f_kwIsInBattle = 0xD057, .f_kwBattleMon = 0xD014, .f_kwEnemyMon = 0xCFE3, .f_kwBattleMonNick = 0xD009, .f_kwEnemyMonNick = 0xCFD8, .f_kwPokedexOwned = 0xD2FF, .f_kwPokedexSeen = 0xD312, .f_kwPlayerMoney = 0xD34F, .f_kwObtainedBadges = 0xD35E, .f_kwGrassRate = 0xD88F, .f_kwGrassMons = 0xD890, .f_kwWaterRate = 0xD8AC, .f_kwWaterMons = 0xD8AD, .f_kwOverworldMap = 0xC6E8, .f_kwCurMapTileset = 0xD36F, .f_kwCurMapHeight = 0xD370, .f_kwCurMapWidth = 0xD371, .f_kwYCoord = 0xD369, .f_kwXCoord = 0xD36A, .f_kwNumberOfWarps = 0xD3B6, .f_kwWarpEntries = 0xD3B7, .f_kwLastMap = 0xD36D, .f_kwSpriteStateData1 = 0xC100, .f_kwSpriteStateData2 = 0xC200, .f_kwToggleableObjectFlags = 0xD5AE, .f_kwExtraToggleableObjectFlags = 0xD325, .f_kwSpriteToggleableObjectIndices = 0xD5D6, .f_kwEventFlags = 0xD74F, .f_kwNumBagItems = 0xD542, .f_kwBagItems = 0xD543, .f_kwWalkBikeSurfState = 0xD708, .f_kwTileMap = 0xC3A0, .f_kwMovementFlags = 0xD73E, .f_kwNumSprites = 0xD4E9, .f_kwWalkCounter = 0xCFC5, .f_kwJoyIgnore = 0xCD6B, .f_kwStatusFlags5 = 0xD730, .f_kwPlayerFacing = 0xC109, .f_kwCurrentMenuItem = 0xCC26, .f_kwPlayerBattleStatus3 = 0xD064, .f_kwEnemyBattleStatus3 = 0xD069, .f_kwPlayerName = 0xD160, .f_kwMainDataStart = 0xD2FF, .f_kwPartyDataStart = 0xD16B, .f_kwBoxDataStart = 0xDA88, .base_stats_size = 35, .mew_base_stats = 0, .toggle_pairs = false, .extra_toggle_event = 7, .sprite_ball = 0x61, .sprite_boulder = 0x63};
+// red: pret symbols branch (pokered.sym)
+static const G1Syms kSyms_red = {.f_kRMapHeaderBanks = 0x03423D, .f_kRMapHeaderPointers = 0x0001AE, .f_kRTilesets = 0x0347BE, .f_kRCheckTilePassable = 0x001735, .f_kRBaseStats = 0x0E43DE, .f_kRPokedexOrder = 0x105024, .f_kRMoves = 0x0E4000, .f_kRTypeEffects = 0x0F6474, .f_kRLedgeTiles = 0x0666CF, .f_kRTilePairCollisionsLand = 0x000C7E, .f_kRMonsterNames = 0x07421E, .f_kRMoveNames = 0x2C4000, .f_kRItemNames = 0x01472B, .f_kwCurMap = 0xD35E, .f_kwBoxCount = 0xDA80, .f_kwBoxSpecies = 0xDA81, .f_kwCurrentBoxNum = 0xD5A0, .f_kwPartyCount = 0xD163, .f_kwPartySpecies = 0xD164, .f_kwPartyMons = 0xD16B, .f_kwPartyMonNicks = 0xD2B5, .f_kwIsInBattle = 0xD057, .f_kwBattleMon = 0xD014, .f_kwEnemyMon = 0xCFE5, .f_kwBattleMonNick = 0xD009, .f_kwEnemyMonNick = 0xCFDA, .f_kwPokedexOwned = 0xD2F7, .f_kwPokedexSeen = 0xD30A, .f_kwPlayerMoney = 0xD347, .f_kwObtainedBadges = 0xD356, .f_kwGrassRate = 0xD887, .f_kwGrassMons = 0xD888, .f_kwWaterRate = 0xD8A4, .f_kwWaterMons = 0xD8A5, .f_kwOverworldMap = 0xC6E8, .f_kwCurMapTileset = 0xD367, .f_kwCurMapHeight = 0xD368, .f_kwCurMapWidth = 0xD369, .f_kwYCoord = 0xD361, .f_kwXCoord = 0xD362, .f_kwNumberOfWarps = 0xD3AE, .f_kwWarpEntries = 0xD3AF, .f_kwLastMap = 0xD365, .f_kwSpriteStateData1 = 0xC100, .f_kwSpriteStateData2 = 0xC200, .f_kwToggleableObjectFlags = 0xD5A6, .f_kwExtraToggleableObjectFlags = 0xD5A6, .f_kwSpriteToggleableObjectIndices = 0xD5CE, .f_kwEventFlags = 0xD747, .f_kwNumBagItems = 0xD31D, .f_kwBagItems = 0xD31E, .f_kwWalkBikeSurfState = 0xD700, .f_kwTileMap = 0xC3A0, .f_kwMovementFlags = 0xD736, .f_kwNumSprites = 0xD4E1, .f_kwWalkCounter = 0xCFC5, .f_kwJoyIgnore = 0xCD6B, .f_kwStatusFlags5 = 0xD730, .f_kwPlayerFacing = 0xC109, .f_kwCurrentMenuItem = 0xCC26, .f_kwPlayerBattleStatus3 = 0xD064, .f_kwEnemyBattleStatus3 = 0xD069, .f_kwPlayerName = 0xD158, .f_kwMainDataStart = 0xD2F7, .f_kwPartyDataStart = 0xD163, .f_kwBoxDataStart = 0xDA80, .base_stats_size = 28, .mew_base_stats = 0x01425B, .toggle_pairs = true, .extra_toggle_event = -1, .sprite_ball = 0x3D, .sprite_boulder = 0x3F};
+// blue: pret symbols branch (pokeblue.sym)
+static const G1Syms kSyms_blue = {.f_kRMapHeaderBanks = 0x03423D, .f_kRMapHeaderPointers = 0x0001AE, .f_kRTilesets = 0x0347BE, .f_kRCheckTilePassable = 0x001735, .f_kRBaseStats = 0x0E43DE, .f_kRPokedexOrder = 0x105024, .f_kRMoves = 0x0E4000, .f_kRTypeEffects = 0x0F6474, .f_kRLedgeTiles = 0x0666CF, .f_kRTilePairCollisionsLand = 0x000C7E, .f_kRMonsterNames = 0x07421E, .f_kRMoveNames = 0x2C4000, .f_kRItemNames = 0x01472B, .f_kwCurMap = 0xD35E, .f_kwBoxCount = 0xDA80, .f_kwBoxSpecies = 0xDA81, .f_kwCurrentBoxNum = 0xD5A0, .f_kwPartyCount = 0xD163, .f_kwPartySpecies = 0xD164, .f_kwPartyMons = 0xD16B, .f_kwPartyMonNicks = 0xD2B5, .f_kwIsInBattle = 0xD057, .f_kwBattleMon = 0xD014, .f_kwEnemyMon = 0xCFE5, .f_kwBattleMonNick = 0xD009, .f_kwEnemyMonNick = 0xCFDA, .f_kwPokedexOwned = 0xD2F7, .f_kwPokedexSeen = 0xD30A, .f_kwPlayerMoney = 0xD347, .f_kwObtainedBadges = 0xD356, .f_kwGrassRate = 0xD887, .f_kwGrassMons = 0xD888, .f_kwWaterRate = 0xD8A4, .f_kwWaterMons = 0xD8A5, .f_kwOverworldMap = 0xC6E8, .f_kwCurMapTileset = 0xD367, .f_kwCurMapHeight = 0xD368, .f_kwCurMapWidth = 0xD369, .f_kwYCoord = 0xD361, .f_kwXCoord = 0xD362, .f_kwNumberOfWarps = 0xD3AE, .f_kwWarpEntries = 0xD3AF, .f_kwLastMap = 0xD365, .f_kwSpriteStateData1 = 0xC100, .f_kwSpriteStateData2 = 0xC200, .f_kwToggleableObjectFlags = 0xD5A6, .f_kwExtraToggleableObjectFlags = 0xD5A6, .f_kwSpriteToggleableObjectIndices = 0xD5CE, .f_kwEventFlags = 0xD747, .f_kwNumBagItems = 0xD31D, .f_kwBagItems = 0xD31E, .f_kwWalkBikeSurfState = 0xD700, .f_kwTileMap = 0xC3A0, .f_kwMovementFlags = 0xD736, .f_kwNumSprites = 0xD4E1, .f_kwWalkCounter = 0xCFC5, .f_kwJoyIgnore = 0xCD6B, .f_kwStatusFlags5 = 0xD730, .f_kwPlayerFacing = 0xC109, .f_kwCurrentMenuItem = 0xCC26, .f_kwPlayerBattleStatus3 = 0xD064, .f_kwEnemyBattleStatus3 = 0xD069, .f_kwPlayerName = 0xD158, .f_kwMainDataStart = 0xD2F7, .f_kwPartyDataStart = 0xD163, .f_kwBoxDataStart = 0xDA80, .base_stats_size = 28, .mew_base_stats = 0x01425B, .toggle_pairs = true, .extra_toggle_event = -1, .sprite_ball = 0x3D, .sprite_boulder = 0x3F};
+// yellow: pret symbols branch (pokeyellow.sym)
+static const G1Syms kSyms_yellow = {.f_kRMapHeaderBanks = 0x3F43E4, .f_kRMapHeaderPointers = 0x3F41F2, .f_kRTilesets = 0x034558, .f_kRCheckTilePassable = 0x014AC2, .f_kRBaseStats = 0x0E43DE, .f_kRPokedexOrder = 0x1050B1, .f_kRMoves = 0x0E4000, .f_kRTypeEffects = 0x0F65FA, .f_kRLedgeTiles = 0x066851, .f_kRTilePairCollisionsLand = 0x000ADA, .f_kRMonsterNames = 0x3A4000, .f_kRMoveNames = 0x2F4000, .f_kRItemNames = 0x0145B7, .f_kwCurMap = 0xD35D, .f_kwBoxCount = 0xDA7F, .f_kwBoxSpecies = 0xDA80, .f_kwCurrentBoxNum = 0xD59F, .f_kwPartyCount = 0xD162, .f_kwPartySpecies = 0xD163, .f_kwPartyMons = 0xD16A, .f_kwPartyMonNicks = 0xD2B4, .f_kwIsInBattle = 0xD056, .f_kwBattleMon = 0xD013, .f_kwEnemyMon = 0xCFE4, .f_kwBattleMonNick = 0xD008, .f_kwEnemyMonNick = 0xCFD9, .f_kwPokedexOwned = 0xD2F6, .f_kwPokedexSeen = 0xD309, .f_kwPlayerMoney = 0xD346, .f_kwObtainedBadges = 0xD355, .f_kwGrassRate = 0xD886, .f_kwGrassMons = 0xD887, .f_kwWaterRate = 0xD8A3, .f_kwWaterMons = 0xD8A4, .f_kwOverworldMap = 0xC6E8, .f_kwCurMapTileset = 0xD366, .f_kwCurMapHeight = 0xD367, .f_kwCurMapWidth = 0xD368, .f_kwYCoord = 0xD360, .f_kwXCoord = 0xD361, .f_kwNumberOfWarps = 0xD3AD, .f_kwWarpEntries = 0xD3AE, .f_kwLastMap = 0xD364, .f_kwSpriteStateData1 = 0xC100, .f_kwSpriteStateData2 = 0xC200, .f_kwToggleableObjectFlags = 0xD5A5, .f_kwExtraToggleableObjectFlags = 0xD5A5, .f_kwSpriteToggleableObjectIndices = 0xD5CD, .f_kwEventFlags = 0xD746, .f_kwNumBagItems = 0xD31C, .f_kwBagItems = 0xD31D, .f_kwWalkBikeSurfState = 0xD6FF, .f_kwTileMap = 0xC3A0, .f_kwMovementFlags = 0xD735, .f_kwNumSprites = 0xD4E0, .f_kwWalkCounter = 0xCFC4, .f_kwJoyIgnore = 0xCD6B, .f_kwStatusFlags5 = 0xD72F, .f_kwPlayerFacing = 0xC109, .f_kwCurrentMenuItem = 0xCC26, .f_kwPlayerBattleStatus3 = 0xD063, .f_kwEnemyBattleStatus3 = 0xD068, .f_kwPlayerName = 0xD157, .f_kwMainDataStart = 0xD2F6, .f_kwPartyDataStart = 0xD162, .f_kwBoxDataStart = 0xDA7F, .base_stats_size = 28, .mew_base_stats = 0, .toggle_pairs = true, .extra_toggle_event = -1, .sprite_ball = 0x47, .sprite_boulder = 0x49};
+static G1Syms S1 = kSyms_pure;   // the running game's
+#define kRMapHeaderBanks (S1.f_kRMapHeaderBanks)
+#define kRMapHeaderPointers (S1.f_kRMapHeaderPointers)
+#define kRTilesets (S1.f_kRTilesets)
+#define kRCheckTilePassable (S1.f_kRCheckTilePassable)
+#define kRBaseStats (S1.f_kRBaseStats)
+#define kRPokedexOrder (S1.f_kRPokedexOrder)
+#define kRMoves (S1.f_kRMoves)
+#define kRTypeEffects (S1.f_kRTypeEffects)
+#define kRLedgeTiles (S1.f_kRLedgeTiles)
+#define kRTilePairCollisionsLand (S1.f_kRTilePairCollisionsLand)
+#define kRMonsterNames (S1.f_kRMonsterNames)
+#define kRMoveNames (S1.f_kRMoveNames)
+#define kRItemNames (S1.f_kRItemNames)
+#define kwCurMap (S1.f_kwCurMap)
+#define kwBoxCount (S1.f_kwBoxCount)
+#define kwBoxSpecies (S1.f_kwBoxSpecies)
+#define kwCurrentBoxNum (S1.f_kwCurrentBoxNum)
+#define kwPartyCount (S1.f_kwPartyCount)
+#define kwPartySpecies (S1.f_kwPartySpecies)
+#define kwPartyMons (S1.f_kwPartyMons)
+#define kwPartyMonNicks (S1.f_kwPartyMonNicks)
+#define kwIsInBattle (S1.f_kwIsInBattle)
+#define kwBattleMon (S1.f_kwBattleMon)
+#define kwEnemyMon (S1.f_kwEnemyMon)
+#define kwBattleMonNick (S1.f_kwBattleMonNick)
+#define kwEnemyMonNick (S1.f_kwEnemyMonNick)
+#define kwPokedexOwned (S1.f_kwPokedexOwned)
+#define kwPokedexSeen (S1.f_kwPokedexSeen)
+#define kwPlayerMoney (S1.f_kwPlayerMoney)
+#define kwObtainedBadges (S1.f_kwObtainedBadges)
+#define kwGrassRate (S1.f_kwGrassRate)
+#define kwGrassMons (S1.f_kwGrassMons)
+#define kwWaterRate (S1.f_kwWaterRate)
+#define kwWaterMons (S1.f_kwWaterMons)
+#define kwOverworldMap (S1.f_kwOverworldMap)
+#define kwCurMapTileset (S1.f_kwCurMapTileset)
+#define kwCurMapHeight (S1.f_kwCurMapHeight)
+#define kwCurMapWidth (S1.f_kwCurMapWidth)
+#define kwYCoord (S1.f_kwYCoord)
+#define kwXCoord (S1.f_kwXCoord)
+#define kwNumberOfWarps (S1.f_kwNumberOfWarps)
+#define kwWarpEntries (S1.f_kwWarpEntries)
+#define kwLastMap (S1.f_kwLastMap)
+#define kwSpriteStateData1 (S1.f_kwSpriteStateData1)
+#define kwSpriteStateData2 (S1.f_kwSpriteStateData2)
+#define kwToggleableObjectFlags (S1.f_kwToggleableObjectFlags)
+#define kwExtraToggleableObjectFlags (S1.f_kwExtraToggleableObjectFlags)
+#define kwSpriteToggleableObjectIndices (S1.f_kwSpriteToggleableObjectIndices)
+#define kwEventFlags (S1.f_kwEventFlags)
+#define kwNumBagItems (S1.f_kwNumBagItems)
+#define kwBagItems (S1.f_kwBagItems)
+#define kwWalkBikeSurfState (S1.f_kwWalkBikeSurfState)
+#define kwTileMap (S1.f_kwTileMap)
+#define kwMovementFlags (S1.f_kwMovementFlags)
+#define kwNumSprites (S1.f_kwNumSprites)
+#define kwWalkCounter (S1.f_kwWalkCounter)
+#define kwJoyIgnore (S1.f_kwJoyIgnore)
+#define kwStatusFlags5 (S1.f_kwStatusFlags5)
+#define kwPlayerFacing (S1.f_kwPlayerFacing)
+#define kwCurrentMenuItem (S1.f_kwCurrentMenuItem)
+#define kwPlayerBattleStatus3 (S1.f_kwPlayerBattleStatus3)
+#define kwEnemyBattleStatus3 (S1.f_kwEnemyBattleStatus3)
+#define kwPlayerName (S1.f_kwPlayerName)
+#define kwMainDataStart (S1.f_kwMainDataStart)
+#define kwPartyDataStart (S1.f_kwPartyDataStart)
+#define kwBoxDataStart (S1.f_kwBoxDataStart)
+#define kEventExtraToggleable (S1.extra_toggle_event)
+#define kSpritePokeBall (S1.sprite_ball)
+#define kSpriteBoulder (S1.sprite_boulder)
 struct GuideBlock { int section; const char* cond; const char* text; const char* targets; const char* needs; const char* marks; };
 struct GuideMap { int map; int section; };
 static const GuideMap kGuideMaps[] = {{51,0},{59,1},{60,2},{61,3},{95,4},{96,4},{97,4},{98,4},{99,4},{100,4},{102,4},{103,4},{104,4},{101,5},{197,6},{46,6},{85,6},{82,7},{232,7},{142,8},{143,8},{144,8},{145,8},{146,8},{147,9},{148,10},{135,11},{199,12},{200,13},{201,14},{202,15},{203,16},{181,17},{207,17},{208,17},{209,17},{211,17},{213,17},{233,17},{234,17},{210,18},{212,19},{235,20},{236,21},{178,22},{157,23},{156,24},{220,25},{217,25},{218,25},{219,25},{222,26},{155,27},{188,28},{83,29},{192,30},{159,31},{160,32},{161,33},{162,34},{165,35},{214,35},{215,35},{216,35},{166,36},{45,37},{108,38},{194,39},{198,40},{228,41},{226,41},{227,42},{119,43},{121,43}};
