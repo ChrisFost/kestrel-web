@@ -354,6 +354,15 @@ EMSCRIPTEN_KEEPALIVE const char* k_walk_tap(int x, int y) {
     else g_walk_msg = "Tap to walk works in the Pokémon games";
     return g_walk_msg.c_str();
 }
+// long press / right-click: name of the bag item there that can be tossed ("" = none), and toss it (all)
+EMSCRIPTEN_KEEPALIVE const char* k_toss_name(int x, int y) {
+    g_walk_msg = g_gb && g_assist_on ? g_assist.toss_name(*g_gb, x, y) : g_gba && !g_np_active_c() ? g_walk3.toss_name(*g_gba, x, y) : "";
+    return g_walk_msg.c_str();
+}
+EMSCRIPTEN_KEEPALIVE const char* k_toss(int x, int y) {
+    g_walk_msg = g_gb && g_assist_on ? g_assist.toss(*g_gb, x, y) : g_gba && !g_np_active_c() ? g_walk3.toss(*g_gba, x, y) : "Not in this game";
+    return g_walk_msg.c_str();
+}
 // 0 = no Pokémon game, 1 = supported
 EMSCRIPTEN_KEEPALIVE int k_walk_ok() { if (g_nds) return g5_game() ? 1 : 0; return (g_gba && g_walk3.supported()) || (g_gb && g_assist_on) ? 1 : 0; }
 EMSCRIPTEN_KEEPALIVE int k_walk_active() { if (g_nds) return g_walk5.active(); return g_gba ? g_walk3.active() : (g_gb && g_assist_on && g_assist.walking()); }

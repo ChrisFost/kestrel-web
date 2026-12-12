@@ -76,6 +76,8 @@ public:
     // One tap anywhere: walks, does the "tap again" action offered (leave, Cut, Surf, Strength, talk),
     // or in menus/battles moves the ▶ to the option tapped and presses A (plain text: A).
     std::string tap(gb::GameBoy& g, int sx, int sy);
+    std::string toss_name(gb::GameBoy& g, int sx, int sy);   // bag item under a long press, "" if none
+    std::string toss(gb::GameBoy& g, int sx, int sy);        // toss all of it (after the player confirms)
     // Call every frame before running it: returns the buttons to send (user's buttons cancel the walk).
     uint8_t walk_buttons(gb::GameBoy& g, uint8_t user);
     bool walking() const { return walk_on_; }
@@ -100,6 +102,7 @@ private:
     bool walk_on_ = false;
     bool walk_plan(gb::GameBoy& g);
     bool offer(gb::GameBoy& g);
+    void arrived(gb::GameBoy& g);
     std::string run_pending(gb::GameBoy& g);
     uint8_t mac_buttons(gb::GameBoy& g);
     bool walk_cam(gb::GameBoy& g, int& camx, int& camy);
