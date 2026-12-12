@@ -186,6 +186,20 @@ const Audio = {
 // ------------------------------------------------------------------ touch controls
 const Pad = {
   keys: 0, touchKeys: 0, kbKeys: 0, ff: false, click: false,
+  // Which control is under a finger, from the controls' own boxes. (iPhones can leave the page shifted after the
+  // keyboard was up, e.g. on a naming screen; then elementFromPoint answers for a spot higher up than the finger,
+  // and every tap landed on the control above it.) Smallest box wins where boxes overlap.
+  hit(x, y) {
+    let best = null, area = Infinity;
+    for (const el of document.querySelectorAll('#pad [data-key], #pad #btn-rew, #pad #btn-ff, #pad #dpad, #pad #stick')) {
+      if (el.offsetParent === null) continue; // hidden
+      const r = el.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const a = r.width * r.height;
+      if (a < area) { area = a; best = el; }
+    }
+    return best;
+  },
   init() {
     const pad = $('#pad');
     const update = (e) => {
@@ -195,7 +209,7 @@ const Pad = {
       for (const t of e.changedTouches || []) {
         if ((e.type === 'touchend' || e.type === 'touchcancel') && t.identifier === this.stickId) this.stickRelease();
         if (e.type === 'touchstart' && this.stickId === null) {
-          const el = document.elementFromPoint(t.clientX, t.clientY);
+          const el = this.hit(t.clientX, t.clientY);
           if (el && el.closest(this.mode === 'dpad' ? '#dpad' : '#stick')) { this.stickId = t.identifier; this.stickDir = 0; }
         }
       }
@@ -204,7 +218,7 @@ const Pad = {
       let k = 0; let ff = false; let rew = false;
       for (const t of e.touches) {
         if (t.identifier === this.stickId) { k |= this.stickMove(t); continue; }
-        const el = document.elementFromPoint(t.clientX, t.clientY);
+        const el = this.hit(t.clientX, t.clientY);
         if (!el) continue;
         if (el.closest('#stick') || el.closest('#dpad')) continue; // a second finger on the direction control does nothing
         const b = el.closest('[data-key]');
@@ -220,7 +234,7 @@ const Pad = {
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) pad.addEventListener(ev, update, { passive: false });
     // FAST is a switch: tap once for fast forward, tap again for normal speed (hands stay free to play)
     pad.addEventListener('touchstart', (e) => {
-      for (const t of e.changedTouches) { const el = document.elementFromPoint(t.clientX, t.clientY); if (el && el.closest('#btn-ff')) { this.ffLatch = !this.ffLatch; toast(this.ffLatch ? 'Fast forward on (tap FAST again to stop)' : 'Normal speed', 1200); this.render(); } }
+      for (const t of e.changedTouches) { const el = this.hit(t.clientX, t.clientY); if (el && el.closest('#btn-ff')) { this.ffLatch = !this.ffLatch; toast(this.ffLatch ? 'Fast forward on (tap FAST again to stop)' : 'Normal speed', 1200); this.render(); } }
     }, { passive: false });
     $('#btn-ff').addEventListener('click', (e) => { if (e.pointerType === 'touch' || !e.detail) return; this.ffLatch = !this.ffLatch; this.render(); });
     // mouse (desktop testing)
@@ -335,7 +349,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v50 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v51 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -997,6 +1011,8 @@ $('#type-input').addEventListener('beforeinput', (e) => {
   else if (e.data) for (const ch of e.data) Core.m._k_name_type(ch.charCodeAt(0));
   e.preventDefault();
 });
+$('#type-input').addEventListener('blur', () => setTimeout(() => window.scrollTo(0, 0), 50)); // iPhone leaves the page shifted up after the keyboard
+if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (Player.game && document.activeElement !== $('#type-input')) window.scrollTo(0, 0); });
 $('#type-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { Core.m._k_name_done(); e.target.blur(); e.preventDefault(); } });
 
 // ------------------------------------------------------------------ Gen 1 Pokémon assist (panels, guide path, move card)
