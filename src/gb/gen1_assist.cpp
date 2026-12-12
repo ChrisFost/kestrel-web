@@ -1,6 +1,7 @@
 // Kestrel Gen 1 assist. See gen1_assist.h.
 #include "gen1_assist.h"
 #include "gb.h"
+#include "../common/interact.h"
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -80,7 +81,7 @@ struct MapInfo {
     std::vector<Obj> objs;
     int conn[4] = {-1, -1, -1, -1}; // N S W E
 };
-struct Tileset { int bank = 0; uint16_t blocks = 0, gfx = 0, coll = 0; std::vector<uint8_t> passable; bool valid = false; };
+struct Tileset { int bank = 0; uint16_t blocks = 0, gfx = 0, coll = 0; std::vector<uint8_t> passable; uint8_t talk_over[3] = {0xFF, 0xFF, 0xFF}; bool valid = false; };
 
 // One map laid out as a step grid (2x2 tiles per step)
 struct Grid {
@@ -104,6 +105,8 @@ struct Assist::Impl {
     Tileset ts[32];
     std::vector<std::array<uint8_t, 4>> ledges; // dir(sprite facing), standing, ledge tile, input
     std::vector<std::array<uint8_t, 3>> pairs;  // tileset, t1, t2
+    std::map<int, std::vector<std::pair<int, int>>> hidden;   // map -> hidden event spots (x, y): PCs, trash cans, hidden items...
+    void find_hidden_events();
     int type_eff[32][32];
     struct Mon { int dex = 0, hp = 0, atk = 0, def = 0, spd = 0, spc = 0, t1 = 0, t2 = 0, catchr = 0, growth = 0, l1[4] = {0, 0, 0, 0}; } mons[256];
     struct Move { int power = 0, type = 0, acc = 0, pp = 0, effect = 0; } moves[256];
@@ -165,7 +168,46 @@ namespace {
 bool has_item(const std::vector<uint8_t>& bag, int id) { return std::find(bag.begin(), bag.end(), id) != bag.end(); }
 } // namespace
 
+// The game's hidden event table (found by its shape, so it works in hacks too): a list of map ids
+// ending in 0xFF, then one pointer per map (same bank) to entries of y, x, arg, bank, function (6 bytes)
+// ending in 0xFF. Those are the things you face and press A on that have no picture: PCs, trash cans,
+// statues, posters, hidden items on the floor.
+void Assist::Impl::find_hidden_events() {
+    hidden.clear();
+    const size_t n = rom.size();
+    int best_f = -1, best_n = 0;
+    auto list_ok = [&](size_t a) {
+        for (int e = 0; e < 120; e++) {
+            if (a + 6 * e + 6 > n) return false;
+            if (rom[a + 6 * e] == 0xFF) return true;
+            if (rom[a + 6 * e + 3] >= 0x80) return false;
+        }
+        return false;
+    };
+    for (size_t f = 0x4000; f + 512 < n; f++) {
+        if (rom[f] != 0xFF) continue;
+        int len = 0; bool seen[256] = {};
+        while (f > (size_t)len && rom[f - len - 1] < 0xF8 && !seen[rom[f - len - 1]] && len < 255) { seen[rom[f - len - 1]] = true; len++; }
+        if (len < 40 || len <= best_n) continue;
+        size_t bank = f / 0x4000; int ok = 0;
+        for (int k = 0; k < len; k++) {
+            unsigned ptr = rom[f + 1 + 2 * k] | rom[f + 2 + 2 * k] << 8;
+            if (ptr < 0x4000 || ptr >= 0x8000 || !list_ok(bank * 0x4000 + ptr - 0x4000)) break;
+            ok++;
+        }
+        if (ok >= 40 && ok > best_n) { best_n = ok; best_f = (int)f; }
+    }
+    if (best_f < 0) return;
+    size_t bank = best_f / 0x4000;
+    for (int k = 0; k < best_n; k++) {
+        int map = rom[best_f - best_n + k];
+        size_t a = bank * 0x4000 + (rom[best_f + 1 + 2 * k] | rom[best_f + 2 + 2 * k] << 8) - 0x4000;
+        for (int e = 0; rom[a + 6 * e] != 0xFF; e++) hidden[map].push_back({rom[a + 6 * e + 1], rom[a + 6 * e]});
+    }
+}
+
 void Assist::Impl::load_static() {
+    find_hidden_events();
     // maps
     for (int m = 0; m < 248; m++) {
         MapInfo& mi = maps[m];
@@ -204,6 +246,7 @@ void Assist::Impl::load_static() {
         int b = kRTilesets >> 16;
         Tileset& s = ts[t];
         s.bank = r8(b, a); s.blocks = r16(b, a + 1); s.gfx = r16(b, a + 3); s.coll = r16(b, a + 5);
+        for (int k = 0; k < 3; k++) s.talk_over[k] = r8(b, a + 7 + k);   // counter tiles you can talk across
         int cb = kRCheckTilePassable >> 16;
         for (int i = 0; i < 256; i++) { uint8_t v = r8(cb, s.coll + i); if (v == 0xFF) break; s.passable.push_back(v); }
         s.valid = s.bank && s.blocks >= 0x4000 && !s.passable.empty();
@@ -1515,47 +1558,48 @@ bool Assist::walk_plan(gb::GameBoy& g) {
     int start = G.idx(x, y);
     std::vector<int> dist, prev;
     D.bfs(G, {start}, r, dist, prev);
-    int b = G.block[goal];
-    bool goal_free = b == 0 || (b == 2 && r.water);
-    int end = -1;
-    W.face = 0;
-    // the tapped tile, or if it can't be stood on / reached, the reachable tile closest to it (fewest steps on a tie)
-    int best_d = 1 << 30;
-    for (int i = 0; i < G.w * G.h; i++) {
-        if (dist[i] < 0) continue;
-        int md = std::abs(i % G.w - W.gx) + std::abs(i / G.w - W.gy);
-        if (md < best_d || (md == best_d && dist[i] < dist[end])) { best_d = md; end = i; }
-    }
-    W.act = 0; W.ax = W.ay = -1;
-    if (b == 2 && !r.water) { // water: the reachable shore spot next to the water closest to the tap
-        int bs = 1 << 30, bt = -1;
-        for (int i = 0; i < G.w * G.h; i++) {
-            if (dist[i] < 0 || G.warp_at[i] >= 0) continue;
-            for (int d = 0; d < 4; d++) {
-                int wx = i % G.w + kDX4[d], wy = i / G.w + kDY4[d];
-                if (!G.in(wx, wy) || G.block[G.idx(wx, wy)] != 2) continue;
-                int sc = (std::abs(wx - W.gx) + std::abs(wy - W.gy)) * 4096 + dist[i];
-                if (sc < bs) { bs = sc; end = i; bt = G.idx(wx, wy); }
-            }
+    // the shared tap engine decides where to stand and what to do; this game only says what is where
+    const Grid& L = D.grid;    // live grid: people, boulders; doors as themselves
+    auto hid = D.hidden.find(D.cur_map);
+    interact::Map M;
+    M.w = G.w; M.h = G.h;
+    M.dist = [&](int x2, int y2) { return dist[G.idx(x2, y2)]; };
+    M.solid = [&](int x2, int y2) { int bb = L.block[L.idx(x2, y2)]; return bb != 0 && !(bb == 2 && r.water); };
+    M.counter = [&](int x2, int y2) {
+        if (!L.in(x2, y2) || L.block[L.idx(x2, y2)] != 1 || L.tileset < 0 || L.tileset >= 32) return false;
+        uint8_t t = L.bl[L.idx(x2, y2)]; const auto& to = D.ts[L.tileset].talk_over;
+        return t == to[0] || t == to[1] || t == to[2];
+    };
+    M.what = [&](int x2, int y2) {
+        int i = L.idx(x2, y2), bb = L.block[i];
+        if (hid != D.hidden.end()) for (auto& h : hid->second) if (h.first == x2 && h.second == y2) return bb == 0 ? interact::Kind::Hidden : interact::Kind::Object;
+        switch (bb) {
+        case 2: return r.water ? interact::Kind::None : interact::Kind::Surf;
+        case 3: return interact::Kind::Cut;
+        case 4: return interact::Kind::Person;     // people and item balls: both are sprites, both want A
+        case 5: return interact::Kind::Strength;
+        default: return L.warp_at[i] >= 0 ? interact::Kind::Warp : interact::Kind::None;
         }
-        if (bt >= 0) { W.act = A_SURF; W.ax = bt % G.w; W.ay = bt / G.w; best_d = 1; }
+    };
+    interact::Plan P = interact::resolve(M, W.gx, W.gy);
+    if (getenv("KTAPDBG")) {
+        if (hid != D.hidden.end()) for (auto& h : hid->second) fprintf(stderr, "hidden %d,%d\n", h.first, h.second);
+        fprintf(stderr, "map %d hidden maps %d ", D.cur_map, (int)D.hidden.size());
+        fprintf(stderr, "tap %d,%d me %d,%d -> ok %d stand %d,%d face %d,%d kind %d use %d\n", W.gx, W.gy, x, y, P.ok, P.sx, P.sy, P.dx, P.dy, (int)P.kind, (int)P.use);
+        for (int yy = 0; yy < G.h; yy++) { std::string row; for (int xx = 0; xx < G.w; xx++) { int i = G.idx(xx, yy); row += xx == W.gx && yy == W.gy ? '*' : xx == x && yy == y ? '@' : dist[i] >= 0 ? '.' : (char)("_#~TSBG"[L.block[i]]); } fprintf(stderr, "%s\n", row.c_str()); }
     }
-    if (!W.act && b == 1 && best_d == 1) { W.act = A_TALK; W.ax = W.gx; W.ay = W.gy; } // a PC, sign, shelf...: walk up and press A
-    if (!W.act && b == 1 && best_d == 2 && end >= 0) { // the far half of something 2 tiles big (shelves, machines): the near half
-        int ex = end % G.w, ey = end / G.w, mx = (ex + W.gx) / 2, my = (ey + W.gy) / 2;
-        if ((ex == W.gx || ey == W.gy) && G.in(mx, my) && G.block[G.idx(mx, my)] == 1) { W.act = A_TALK; W.ax = mx; W.ay = my; best_d = 1; }
-    }
-    if (!W.act && b >= 3 && b <= 5) { W.act = b == 3 ? A_CUT : b == 5 ? A_STRENGTH : A_TALK; W.ax = W.gx; W.ay = W.gy; if (b != 4 && best_d != 1) W.act = 0; }
-    if (W.act == A_TALK && b == 4 && best_d == 2) { // across a counter
-        int ddx = W.gx - end % G.w, ddy = W.gy - end / G.w;
-        if (!(ddx == 0 || ddy == 0)) W.act = 0;
-        else { W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp; W.face_dir = ddx > 0 ? 0xC : ddx < 0 ? 8 : ddy > 0 ? 0 : 4; }
-    }
-    if (end >= 0 && best_d == 1 && (!goal_free || W.act)) { // next to the person/tree/water tapped: turn to it
-        int tx = W.act ? W.ax : W.gx, ty = W.act ? W.ay : W.gy;
-        int ddx = tx - end % G.w, ddy = ty - end / G.w; // facing values: down 0, up 4, left 8, right 0xC
-        W.face = ddx > 0 ? kBtnRight : ddx < 0 ? kBtnLeft : ddy > 0 ? kBtnDown : kBtnUp;
-        W.face_dir = ddx > 0 ? 0xC : ddx < 0 ? 8 : ddy > 0 ? 0 : 4;
+    int end = P.ok ? G.idx(P.sx, P.sy) : -1;
+    W.face = 0; W.act = 0; W.ax = W.ay = -1;
+    if (P.ok && P.use != interact::Use::Walk && interact::faced(P.kind)) {
+        switch (P.kind) {
+        case interact::Kind::Cut: W.act = A_CUT; break;
+        case interact::Kind::Strength: W.act = A_STRENGTH; break;
+        case interact::Kind::Surf: W.act = A_SURF; break;
+        default: W.act = A_TALK; break;
+        }
+        W.ax = P.tx; W.ay = P.ty;
+        W.face = P.dx > 0 ? kBtnRight : P.dx < 0 ? kBtnLeft : P.dy > 0 ? kBtnDown : kBtnUp;   // facing values: down 0, up 4, left 8, right 0xC
+        W.face_dir = P.dx > 0 ? 0xC : P.dx < 0 ? 8 : P.dy > 0 ? 0 : 4;
     }
     if (end < 0) { walk_status = "Can't get there from here"; return false; }
     W.plan.clear();

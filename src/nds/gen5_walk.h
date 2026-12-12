@@ -110,6 +110,9 @@ public:
             int fk = facing(p);
             if (fk && fk != d) { cancel(steps_ == 0 ? "Use the buttons on this screen" : "Stopped"); return 0; }  // not free to walk
             if (nx.first == tgt_x_ && nx.second == tgt_z_) { start_face(p, tgt_x_, tgt_z_); return dir_; }
+            // the near half of something two tiles big (statue, machine, shelf) with the tapped half behind it:
+            // same rule as every other game (src/common/interact.h): face the near half and press A
+            if (2 * nx.first - p.tx == tgt_x_ && 2 * nx.second - p.tz == tgt_z_) { start_face(p, nx.first, nx.second); return dir_; }
             blocked_.insert(nx);
             if (++fails_ > 4 || steps_ + fails_ > 120 || !plan(p)) { cancel("Can't find a way there"); return 0; }
             return 0;
