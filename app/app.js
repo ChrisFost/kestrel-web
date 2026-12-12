@@ -385,7 +385,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v56 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v57 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1219,7 +1219,7 @@ window.KestrelDSBackend = {
 };
 const Editor = {
   open(tab) {
-    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/PureRGB, Ruby/Sapphire/Emerald/FireRed/LeafGreen and Black 2/White 2'); return; }
+    if (!Assist.ok) { toast('The editor works with Pokémon Red/Blue/Yellow/PureRGB, Ruby/Sapphire/Emerald/FireRed/LeafGreen and Black 2/White 2'); return; }
     Player.pause();
     $('#editor-frame').src = (Assist.g5 ? 'editor/dsedit.html?v=' : Assist.g3 ? 'editor/gen3editor.html?v=' : 'editor/editor.html?v=') + Date.now() + (tab ? '#' + tab : '');
     openSheet('#editor-sheet');
@@ -1712,7 +1712,7 @@ const TapWalk = {
     $('#screen').addEventListener('pointerdown', (e) => {
       if (!this.on || !Player.game || !Core || !Core.m._k_walk_tap) return;
       e.preventDefault();
-      if (!Core.m._k_walk_ok()) { if (!this.toldNo) { this.toldNo = true; toast('Tap to walk works in Pokémon Red/Blue/PureRGB, Ruby, Sapphire, Emerald, FireRed, LeafGreen, Black 2 and White 2'); } return; }
+      if (!Core.m._k_walk_ok()) { if (!this.toldNo) { this.toldNo = true; toast('Tap to walk works in Pokémon Red, Blue, Yellow, PureRGB, Ruby, Sapphire, Emerald, FireRed, LeafGreen, Black, White, Black 2 and White 2'); } return; }
       const r = e.currentTarget.getBoundingClientRect();
       let x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
       if (Player.game.system === 'nds' && Player.dsSingle) { x = Math.floor((e.clientX - r.left) / r.width * 256); y = Math.floor((e.clientY - r.top) / r.height * 192) + 192 * Player.dsShow; }
