@@ -104,7 +104,22 @@ Other games may have problems; issues with details are welcome.
 
 ## Memory use (DS and 3DS)
 
-<!-- MEMORY-TABLE -->
+Peak memory measured in December 2026 with `tools/memprobe` (the phone app's WebAssembly cores run in Node on a
+Linux PC; Safari adds its own overhead on top). WebAssembly memory only grows, so these are peaks.
+
+| Game | Phase | Game file in memory | Core (WebAssembly) memory | Total, roughly |
+|---|---|---|---|---|
+| Pokémon White 2 (DS, 274 MB file) | Start | 274 MB | 64 MB | ~340 MB |
+| | 1 minute of play, rewind buffer full | 274 MB | 133 MB | ~410 MB |
+| | Save state saved and loaded | 274 MB | 159 MB | ~435 MB |
+| | DS link play (both consoles on one phone, same game) | 274 MB | 159 MB | ~435 MB |
+| Pokémon Ultra Sun (3DS, 1 thread) | 1 minute of play | read in pieces (cache up to 64 MB) | 384 MB | ~380-450 MB |
+| Pokémon Ultra Sun (3DS, 4 threads) | 1 minute of play | read in pieces (cache up to 64 MB) | 384 MB | ~500-560 MB |
+
+What this means: the whole DS game file is kept in memory (the core reads pages from it), so a big DS game costs
+its file size. DS link play with two *different* games adds the second game's file size. Newer iPhones handle these
+amounts; older iPhones with less memory may close the page during DS link play or 3DS games. The 3DS core starts
+with a fixed 384 MB block and did not need more in our test.
 
 ## Kestrel Blue
 

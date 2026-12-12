@@ -10,7 +10,7 @@ const PLAY = +(playS || 3600), LINK = +(linkS || 1800);
 const MB = (n) => (n / 1048576).toFixed(0) + ' MB';
 const KestrelCore = require(fs.realpathSync(corePath));
 const m = await KestrelCore({ locateFile: (f) => fs.realpathSync(corePath).replace(/[^/]+$/, '') + f });
-const rom = new Uint8Array(fs.readFileSync(romPath));
+const rom = fs.readFileSync(romPath); // one copy, like the app (a Buffer is a Uint8Array)
 m.kRomRead = (ctx, off, len, dst) => m.HEAPU8.set(rom.subarray(off, Math.min(off + len, rom.length)), dst);
 const rows = [];
 const mark = (phase) => {
