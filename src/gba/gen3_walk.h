@@ -46,14 +46,28 @@ public:
         uint32_t cb2 = r32(m, A.main + 4) & ~1u;
         if (F.fly && cb2 == F.fly && A.regmap) return fly_tap(m, sx, sy);
         if (F.battle && cb2 == F.battle) return battle_tap(m, sx, sy);
+        if (emerald() && cb2 == kE.cb2_bag) return bag_tap(m, sx, sy);
+        if (emerald() && cb2 == kE.cb2_party) return party_tap(m, sx, sy);
         if ((m.peek8(A.main + A.in_battle_off) >> 1) & 1) return "Use the buttons on this screen";
         if (F.ovw && cb2 != F.ovw) return "Use the buttons on this screen";
         if (m.peek8(A.lock)) return field_menu_tap(m, sx, sy);
         return start(m, sx, sy);
     }
-    // bag toss (long press / right-click): not in Gen 3 yet
-    template <class M> std::string toss_name(M&, int, int) { return ""; }
-    template <class M> std::string toss(M&, int, int) { return "Tossing works in Red/Blue so far"; }
+    // Bag toss (long press / right-click), Emerald: the item under (sx, sy) if it can be thrown away, else "".
+    template <class M> std::string toss_name(M& m, int sx, int sy) {
+        int idx, pocket; if (!toss_target(m, sx, sy, idx, pocket)) return "";
+        uint32_t sb = r32(m, kE.sb1ptr); if (sb < 0x02000000 || sb >= 0x02040000) return "";
+        int id = r16(m, sb + pocket_off(pocket) + idx * 4);
+        if (id <= 0 || id >= 377) return "";
+        return gen3_text(m, kE.items + id * 0x2C, 14);
+    }
+    template <class M> std::string toss(M& m, int sx, int sy) {
+        int idx, pocket; if (!toss_target(m, sx, sy, idx, pocket)) return "Long-press an item in the bag to toss it";
+        if (active_) cancel("");
+        active_ = true; status.clear(); mode_ = TOSS; mframe_ = 0; pre_face_ = 0;
+        t_ph_ = 0; t_target_ = idx; t_pos_ = pocket == 3 ? 4 : 2; t_wait_ = 0; t_hold_ = 0; t_presses_ = 0; t_calm_ = 0;
+        return "";
+    }
     bool supported() const { return ok_; }
     bool active() const { return active_; }
     bool walking_path() const { return active_ && mode_ == WALK; }
@@ -188,7 +202,7 @@ private:
 
     // ---- "tap again" actions, menus, battles ----
     enum Act { NONE = 0, EXIT, CUT, SMASH, STRENGTH, SURF, WATERFALL, DIVE, SURFACE, TALK, READ, PICKUP };
-    enum Mode { WALK, PRESS, HOLD, AHOLD, SETTLE, CURSOR };
+    enum Mode { WALK, PRESS, HOLD, AHOLD, SETTLE, CURSOR, TOSS };
     struct Pend { int act = 0, dir = 0, n = 0, px = -1, py = -1; uint32_t layout = 0; int cx[3] = {0, 0, 0}, cy[3] = {0, 0, 0}; };
     Fns F{};
     Pend pend_;
@@ -323,7 +337,7 @@ private:
     void begin_cursor(uint32_t a, int cols, int t, bool finish_a, bool fallback_a) {
         active_ = true; status.clear(); mode_ = CURSOR; pre_face_ = 0; mframe_ = 0;
         cur_xy_ = false; cur_a_ = a; cur_cols_ = cols < 1 ? 1 : cols; cur_t_ = t; cur_finish_a_ = finish_a; cur_fallback_a_ = fallback_a;
-        cur_phase_ = 0; cur_frames_ = 0; cur_presses_ = 0; cur_hint_.clear(); cur_bx_ = cur_by_ = false;
+        cur_phase_ = 0; cur_frames_ = 0; cur_presses_ = 0; cur_hint_.clear(); cur_bx_ = cur_by_ = false; cur_sum_ = false;
     }
     void press_now(uint16_t k) { active_ = true; status.clear(); mode_ = PRESS; key_ = k; mframe_ = 0; pre_face_ = 0; }
     template <class M> uint16_t macro_keys(M& m) {
@@ -381,11 +395,12 @@ private:
             return 0;
         }
         case CURSOR: return cursor_keys(m);
+        case TOSS: return toss_keys(m);
         default: active_ = false; return 0;
         }
     }
     template <class M> uint16_t cursor_keys(M& m) {
-        int v = cur_xy_ ? r16(m, cur_a_) : (int8_t)m.peek8(cur_a_), vy = cur_xy_ ? r16(m, cur_b_) : 0;
+        int v = cur_xy_ ? r16(m, cur_a_) : cur_sum_ ? r16(m, cur_a_) + r16(m, cur_a_ + 10) : (int8_t)m.peek8(cur_a_), vy = cur_xy_ ? r16(m, cur_b_) : 0;
         if (cur_phase_ == 1) { // pressing
             if (++cur_frames_ <= 2) return cur_key_;
             cur_phase_ = 2; cur_frames_ = 0; return 0;
@@ -467,6 +482,110 @@ private:
         }
         press_now(kA); return "";
     }
+    // ---- Emerald bag and party screens (pokeemerald symbols). Other games: "use the buttons".
+    struct EmeraldUi {
+        uint32_t cb2_bag, cb2_party, tasks, t_list, t_ctx1, t_ctx2, t_ctx0, t_toss_qty, t_yesno, t_remove, t_choose_mon, t_sel_menu;
+        uint32_t bagpos, partymenu, party_count, sb1ptr, items;
+    };
+    static constexpr EmeraldUi kE = {0x081AAD5C, 0x081B01B0, 0x03005E00, 0x081ABD28, 0x081ACC04, 0x081ACC78, 0x081ACBB0, 0x081AD044,
+                                     0x08121FDC, 0x081AD150, 0x081B1370, 0x081B3730, 0x0203CE58, 0x0203CEC8, 0x020244E9, 0x03005D8C, 0x085839A0};
+    bool emerald() const { return ok_ && !memcmp(A.code, "BPEE", 4) && F.ovw == 0x08085E5C; }
+    template <class M> bool task_on(M& m, uint32_t fn) const {
+        for (int i = 0; i < 16; i++) { uint32_t t = kE.tasks + i * 0x28; if (m.peek8(t + 4) && (r32(m, t) & ~1u) == fn) return true; }
+        return false;
+    }
+    static uint32_t pocket_off(int p) { return p == 0 ? 0x560 : p == 1 ? 0x650 : p == 2 ? 0x690 : p == 3 ? 0x790 : 0x5D8; }
+    // the bag list: 16 px rows from y 16, right of x 104; returns the list index under the tap (or -1)
+    template <class M> int bag_row(M& m, int sx, int sy, int& pocket) const {
+        pocket = m.peek8(kE.bagpos + 5);
+        if (pocket > 4 || sx < 104 || sy < 16 || sy >= 144) return -1;
+        int scroll = r16(m, kE.bagpos + 0x12 + pocket * 2);
+        return scroll + (sy - 16) / 16;
+    }
+    template <class M> bool toss_target(M& m, int sx, int sy, int& idx, int& pocket) {
+        if (!emerald() || (r32(m, A.main + 4) & ~1u) != kE.cb2_bag || !task_on(m, kE.t_list)) return false;
+        if (m.peek8(kE.bagpos + 4) != 0) return false;                  // only the bag from the field
+        idx = bag_row(m, sx, sy, pocket);
+        if (idx < 0 || !(pocket == 0 || pocket == 1 || pocket == 3)) return false; // TMs and key items can't be tossed
+        uint32_t sb = r32(m, kE.sb1ptr); if (sb < 0x02000000 || sb >= 0x02040000) return false;
+        int cap = pocket == 0 ? 30 : pocket == 1 ? 16 : 46;
+        return idx < cap && r16(m, sb + pocket_off(pocket) + idx * 4) != 0;
+    }
+    template <class M> static std::string gen3_text(M& m, uint32_t a, int n) {
+        std::string o;
+        for (int i = 0; i < n; i++) {
+            int c = m.peek8(a + i);
+            if (c == 0xFF) break;
+            if (c >= 0xBB && c <= 0xD4) o += char('A' + c - 0xBB); else if (c >= 0xD5 && c <= 0xEE) o += char('a' + c - 0xD5);
+            else if (c >= 0xA1 && c <= 0xAA) o += char('0' + c - 0xA1); else if (c == 0) o += ' '; else if (c == 0x1B) o += "\xC3\xA9";
+            else if (c == 0xAD) o += '.'; else if (c == 0xAE) o += '-'; else if (c == 0xB4) o += '\'';
+        }
+        return o;
+    }
+    template <class M> std::string bag_tap(M& m, int sx, int sy) {
+        if (active_) cancel("");
+        if (task_on(m, kE.t_list)) {
+            int pocket, idx = bag_row(m, sx, sy, pocket);
+            if (sx < 104 && sy < 48) { press_now(sx < 52 ? kLeft : kRight); return ""; } // the pocket name: next / previous pocket
+            if (idx < 0) return "Tap an item";
+            begin_cursor(kE.bagpos + 8 + pocket * 2, 1, idx, true, false); cur_sum_ = true; return "";
+        }
+        return field_menu_tap(m, sx, sy); // USE / GIVE / TOSS, Yes/No; text: A
+    }
+    template <class M> std::string party_tap(M& m, int sx, int sy) {
+        if (active_) cancel("");
+        if (task_on(m, kE.t_choose_mon)) {
+            int n = m.peek8(kE.party_count), slot = -1;
+            if (sx < 92) { if (sy >= 16 && sy < 96) slot = 0; }
+            else if (sy >= 8 && sy < 128) slot = 1 + (sy - 8) / 24;
+            if (sy >= 136 && sx >= 160) slot = 7; // Cancel
+            if (slot < 0 || (slot < 7 && slot >= n)) return "Tap a Pokémon";
+            begin_cursor(kE.partymenu + 9, 1, slot, true, false); return "";
+        }
+        return field_menu_tap(m, sx, sy); // the Pokémon's menu (SUMMARY, ITEM...), Yes/No; text: A
+    }
+    // toss, all of it: list cursor to the item, A; TOSS in the little menu, A; how many: Down (= all), A; YES; close the message
+    template <class M> uint16_t toss_keys(M& m) {
+        if (t_hold_ > 0) { t_hold_--; return t_key_; }
+        if (t_wait_ > 0) { t_wait_--; return 0; }
+        auto press = [&](uint16_t k, int wait) { t_key_ = k; t_hold_ = 2; t_wait_ = wait; return k; };
+        auto fail = [&](const char* why) { cancel(why); return (uint16_t)0; };
+        if (++t_calm_ > 600) return fail("Couldn't toss it");
+        switch (t_ph_) {
+        case 0: { // list cursor
+            if (!task_on(m, kE.t_list)) return fail("Couldn't toss it");
+            int pocket = m.peek8(kE.bagpos + 5), v = r16(m, kE.bagpos + 8 + pocket * 2) + r16(m, kE.bagpos + 0x12 + pocket * 2);
+            if (v == t_target_) { t_ph_ = 1; t_calm_ = 0; return press(kA, 6); }
+            if (++t_presses_ > 60) return fail("Couldn't reach that item");
+            return press(t_target_ > v ? kDown : kUp, 8);
+        }
+        case 1: { // the little menu: ▶ to TOSS (2 columns)
+            if (!task_on(m, kE.t_ctx1) && !task_on(m, kE.t_ctx2)) { if (t_calm_ > 90) return fail("Couldn't open the item menu"); return 0; }
+            int cur = (int8_t)m.peek8(A.smenu + 2);
+            if (cur == t_pos_) { t_ph_ = 2; t_calm_ = 0; return press(kA, 6); }
+            if (++t_presses_ > 80) return fail("Couldn't pick TOSS");
+            if (cur / 2 != t_pos_ / 2) return press(t_pos_ > cur ? kDown : kUp, 8);
+            return press(t_pos_ % 2 ? kRight : kLeft, 8);
+        }
+        case 2: // how many (only if more than one), then the Yes/No
+            if (task_on(m, kE.t_toss_qty)) { t_ph_ = 3; return press(kDown, 10); }
+            if (task_on(m, kE.t_yesno)) { t_ph_ = 4; return 0; }
+            if (t_calm_ > 120) return fail("Couldn't toss it");
+            return 0;
+        case 3: t_ph_ = 4; t_calm_ = 0; return press(kA, 10);
+        case 4: // YES is already picked
+            if (!task_on(m, kE.t_yesno)) { if (t_calm_ > 120) return fail("Couldn't toss it"); return 0; }
+            t_ph_ = 5; t_calm_ = 0; return press(kA, 10);
+        case 5: // "Threw away ...": A once it's shown, back in the list = done
+            if (task_on(m, kE.t_list) && t_calm_ > 10) { active_ = false; status.clear(); return 0; }
+            if (task_on(m, kE.t_remove) && t_calm_ > 30 && t_calm_ % 30 == 1) return press(kA, 10);
+            return 0;
+        }
+        return fail("");
+    }
+    int t_ph_ = 0, t_target_ = 0, t_pos_ = 0, t_wait_ = 0, t_hold_ = 0, t_presses_ = 0, t_calm_ = 0; uint16_t t_key_ = 0;
+    bool cur_sum_ = false;
+
     // Fly map (Emerald): first tap moves the cursor there, a tap on the cursor's square flies.
     template <class M> std::string fly_tap(M& m, int sx, int sy) {
         if (active_) cancel("");
