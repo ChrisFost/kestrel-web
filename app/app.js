@@ -40,27 +40,63 @@ const DB = {
 const setting = async (k, d) => { const v = await DB.get('settings', k); return v === undefined ? d : v; };
 const setSetting = (k, v) => DB.put('settings', v, k);
 
-// ------------------------------------------------------------------ profiles (per game: own save, states, cheats)
+// ------------------------------------------------------------------ player profiles (one per person, for every game)
+// Like the human desk: pick or create who is playing when Kestrel opens; every game's save, save states and cheats
+// then belong to that person. Storage keys: the first profile (key '') keeps the plain game id, so saves made before
+// profiles existed stay with it; other profiles use '<game id>@<profile key>'. 3DS save folders add '3ds:' in front.
 const Profiles = {
-  async list(g) { return await setting('profiles:' + g.id, [{ name: 'Player 1', key: '' }]); },
-  async current(g) {
-    const l = await this.list(g); const k = await setting('profile:' + g.id, '');
+  _l: null,
+  async list() { if (!this._l) this._l = await setting('players', null) || [{ name: '', key: '' }]; return this._l; },
+  async save(l) { this._l = l; await setSetting('players', l); },
+  async current() {
+    const l = await this.list(); const k = await setting('player', '');
     return l.find((p) => p.key === k) || l[0];
   },
-  async setCurrent(g, key) { await setSetting('profile:' + g.id, key); },
-  async saveKey(g) { const p = await this.current(g); return p.key ? g.id + '@' + p.key : g.id; },
-  async add(g, name) {
-    const l = await this.list(g); const key = 'p' + Date.now().toString(36);
-    l.push({ name, key }); await setSetting('profiles:' + g.id, l); return key;
+  async setCurrent(key) { await setSetting('player', key); },
+  sk(g, key) { return key ? g.id + '@' + key : g.id; },
+  async saveKey(g) { return this.sk(g, (await this.current()).key); },
+  cleanName(n) { return String(n || '').replace(/[\\/:*?"<>|@]/g, '').trim().slice(0, 24); },
+  async named(name) { const n = name.toLowerCase(); return (await this.list()).find((p) => p.name.toLowerCase() === n); },
+  async add(name) {
+    const l = await this.list(); const key = 'p' + Date.now().toString(36);
+    l.push({ name, key }); await this.save(l); return key;
   },
-  async rename(g, key, name) { const l = await this.list(g); const p = l.find((x) => x.key === key); if (p) p.name = name; await setSetting('profiles:' + g.id, l); },
-  async remove(g, key) {
-    let l = await this.list(g); if (l.length <= 1) return false;
-    l = l.filter((x) => x.key !== key); await setSetting('profiles:' + g.id, l);
-    const sk = key ? g.id + '@' + key : g.id;
-    await DB.del('saves', sk); for (let s = 1; s <= 5; s++) await DB.del('states', sk + ':' + s);
-    if ((await setting('profile:' + g.id, '')) === key) await this.setCurrent(g, l[0].key);
+  async rename(key, name) { const l = await this.list(); const p = l.find((x) => x.key === key); if (p) p.name = name; await this.save(l); },
+  // everything one profile keeps for one game (toKey null + del = erase it)
+  async moveGameData(g, fromKey, toKey, del) {
+    const a = this.sk(g, fromKey), b = this.sk(g, toKey);
+    const pairs = [['saves', a, b], ['saves', '3ds:' + a, '3ds:' + b], ['saves', a + ':before-edit', b + ':before-edit'], ['settings', 'cheats:' + a, 'cheats:' + b]];
+    for (let s = 1; s <= 5; s++) pairs.push(['states', a + ':' + s, b + ':' + s]);
+    for (const [store, x, y] of pairs) {
+      const v = await DB.get(store, x); if (v === undefined) continue;
+      let moved = toKey === null;
+      if (!moved && (await DB.get(store, y)) === undefined) { await DB.put(store, v, y); moved = true; }
+      if (del && moved) await DB.del(store, x);   // never drop something that could not be moved
+    }
+  },
+  async remove(key) {
+    let l = await this.list(); if (l.length <= 1) return false;
+    for (const g of await DB.all('games')) await this.moveGameData(g, key, null, true);
+    l = l.filter((x) => x.key !== key); await this.save(l);
+    if ((await setting('player', '')) === key) await this.setCurrent(l[0].key);
     return true;
+  },
+  // v51: profiles used to be per game. Turn them into people: same name = same person; the first profile of every
+  // game (its saves sit under the plain game id) becomes the first person. Nothing is deleted on the way.
+  async migrate() {
+    if ((await setting('players', null)) !== null) return;
+    const l = [{ name: '', key: '' }];
+    for (const g of await DB.all('games')) {
+      const old = await setting('profiles:' + g.id, null); if (!old) continue;
+      for (const p of old) {
+        const nm = this.cleanName(p.name);
+        if (!p.key) { if (!l[0].name && nm && nm !== 'Player 1') l[0].name = nm; continue; }
+        let to = l.find((x) => nm && x.name.toLowerCase() === nm.toLowerCase());
+        if (!to) { to = { name: nm || 'Player ' + (l.length + 1), key: l.some((x) => x.key === p.key) ? 'p' + Date.now().toString(36) + l.length : p.key }; l.push(to); }
+        if (to.key !== p.key) await this.moveGameData(g, p.key, to.key, true);
+      }
+    }
+    await this.save(l);
   },
 };
 
@@ -349,7 +385,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v52 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v53 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -794,7 +830,7 @@ const Player = {
     } else if (!Core.load(new Uint8Array(rom instanceof Blob ? await rom.arrayBuffer() : rom), game.system, bios)) { alert('Kestrel could not start this file.'); return; }
     Core.m._k_set_rate(Audio.rate());
     this.skey = await Profiles.saveKey(game);
-    this.profile = (await Profiles.current(game)).name;
+    this.profile = (await Profiles.current()).name;
     const sav = await DB.get('saves', this.skey);
     if (sav && Core.m._k_has_save()) Core.setSave(new Uint8Array(sav.data));
     this.game = game;
@@ -1223,39 +1259,69 @@ const TOOLS5 = [
   { name: 'Battle: Gen 5 rules, vs computer, 2 players', keys: 'battle fight vs versus pvp rules', tab: 'battle' },
 ];
 
-// ------------------------------------------------------------------ profiles sheet
+// ------------------------------------------------------------------ "Who's playing?" sheet
 const ProfileUI = {
-  async open() {
-    const g = Player.game || Library.current; if (!g) return;
-    const l = await Profiles.list(g), cur = await Profiles.current(g);
+  async open(start) {
+    const l = await Profiles.list(), cur = await Profiles.current();
+    const games = await DB.all('games');
     const box = $('#profile-list'); box.innerHTML = '';
+    $('#profile-title').textContent = start ? 'Who\'s playing?' : 'Profiles';
     for (const p of l) {
       const row = document.createElement('div'); row.className = 'prow' + (p.key === cur.key ? ' on' : '');
-      const sk = p.key ? g.id + '@' + p.key : g.id; const sv = await DB.get('saves', sk);
-      row.innerHTML = `<b></b><span class="small">${sv ? 'saved ' + new Date(sv.updated).toLocaleString() : 'new game'}</span>`;
-      row.querySelector('b').textContent = p.name + (p.key === cur.key ? '  ✓' : '');
-      const pick = document.createElement('button'); pick.textContent = 'Play as'; pick.onclick = () => this.pick(g, p.key);
-      const ren = document.createElement('button'); ren.textContent = 'Rename'; ren.onclick = async () => { const n = prompt('Profile name', p.name); if (n && n.trim()) { await Profiles.rename(g, p.key, n.trim().slice(0, 24)); this.open(); } };
+      let n = 0, last = 0;
+      for (const g of games) { const sv = (await DB.get('saves', Profiles.sk(g, p.key))) || (await DB.get('saves', '3ds:' + Profiles.sk(g, p.key))); if (sv) { n++; last = Math.max(last, sv.updated || 0); } }
+      row.innerHTML = '<b></b><span class="small"></span>';
+      row.querySelector('b').textContent = (p.name || 'Me (tap Rename to add your name)') + (p.key === cur.key ? '  ✓' : '');
+      row.querySelector('.small').textContent = n ? n + ' game' + (n > 1 ? 's' : '') + ' saved, last ' + new Date(last).toLocaleDateString() : 'no saves yet';
+      const pick = document.createElement('button'); pick.textContent = p.key === cur.key ? 'Play' : 'Play as ' + (p.name || 'this one'); pick.onclick = () => this.pick(p.key);
+      const ren = document.createElement('button'); ren.textContent = 'Rename'; ren.onclick = async () => { const nm = await this.askName('Profile name', p.name, p.key); if (nm) { await Profiles.rename(p.key, nm); this.chip(); if (Player.game && p.key === cur.key) Player.profile = nm; this.open(start); } };
       const del = document.createElement('button'); del.textContent = 'Delete'; del.className = 'danger';
-      del.onclick = async () => { if (l.length <= 1) { alert('Keep at least one profile.'); return; } if (!confirm('Delete ' + p.name + ' and its save for this game? Export the save first if you want to keep it.')) return; await Profiles.remove(g, p.key); this.open(); };
+      del.onclick = async () => {
+        if (l.length <= 1) { alert('Keep at least one profile.'); return; }
+        if (Player.game && p.key === cur.key) { alert('Go back to the library first, then delete this profile.'); return; }
+        if (!confirm('Delete ' + (p.name || 'this profile') + ' and ALL of their saves, save states and cheats for every game? Export saves first (Settings > Back up all saves) if you want to keep them.')) return;
+        await Profiles.remove(p.key); this.chip(); this.open(start);
+      };
       const btns = document.createElement('div'); btns.className = 'row'; btns.append(pick, ren, del);
       row.appendChild(btns); box.appendChild(row);
     }
-    $('#profile-game').textContent = g.name;
     openSheet('#profile-sheet');
   },
-  async pick(g, key) {
-    await Profiles.setCurrent(g, key);
-    if (Player.game && Player.game.id === g.id) { await Player.flushSave(true); closeSheets(); Player.pause(); Player.game = null; await Player.start(g); toast('Playing as ' + Player.profile); }
-    else this.open();
+  async askName(q, def, selfKey) {
+    for (;;) {
+      const raw = prompt(q, def || ''); if (raw === null) return null;
+      const nm = Profiles.cleanName(raw); if (!nm) continue;
+      const same = await Profiles.named(nm);
+      if (same && same.key !== selfKey) { alert(nm + ' already has a profile. One profile per person.'); def = nm; continue; }
+      return nm;
+    }
+  },
+  async pick(key) {
+    const before = (await Profiles.current()).key;
+    await Profiles.setCurrent(key); this.chip();
+    if (Player.game && key !== before) {
+      const g = Player.game; await Player.flushSave(true); closeSheets(); Player.pause(); Player.game = null; await Player.start(g); toast('Playing as ' + (Player.profile || 'you'));
+    } else { closeSheets(); if (Player.game) Player.resume(); }
+  },
+  async chip() { const p = await Profiles.current(); $('#btn-who').textContent = '👤 ' + (p.name || 'Me'); },
+  // when Kestrel opens: ask who is playing if there is more than one person, or the only one has no name yet
+  async startup() {
+    await Profiles.migrate(); await this.chip();
+    const l = await Profiles.list();
+    if (l.length === 1 && !l[0].name) {
+      const nm = await this.askName('Welcome to Kestrel! Type your name for your profile. All your saves for every game are kept in it. (More people can add their own later.)', '');
+      if (nm) { await Profiles.rename('', nm); await this.chip(); }
+    } else if (l.length > 1) this.open(true);
   },
 };
 $('#profile-sheet').addEventListener('click', async (e) => {
   const act = e.target.dataset && e.target.dataset.act; if (!act) return;
-  const g = Player.game || Library.current;
-  if (act === 'add') { const n = prompt('New profile name (each one gets its own save, states and cheats)'); if (n && n.trim()) { await Profiles.add(g, n.trim().slice(0, 24)); ProfileUI.open(); } }
-  else if (act === 'close') { closeSheets(); if (Player.game) Player.resume(); }
+  if (act === 'add') {
+    const nm = await ProfileUI.askName('New profile: the person\'s name. They get their own saves for every game.', '');
+    if (nm) { const k = await Profiles.add(nm); await ProfileUI.pick(k); }
+  } else if (act === 'close') { closeSheets(); if (Player.game) Player.resume(); }
 });
+$('#btn-who').addEventListener('click', () => ProfileUI.open());
 
 // ------------------------------------------------------------------ library
 // one-line descriptions for the Pokémon Blue family (by the file's SHA-1)
@@ -1364,10 +1430,10 @@ const Library = {
 // ------------------------------------------------------------------ wiring
 async function exportSave(g) {
   if (Player.game && Player.game.id === g.id) await Player.flushSave(true);
-  const prof = await Profiles.current(g);
+  const prof = await Profiles.current();
   const s = await DB.get('saves', await Profiles.saveKey(g));
-  if (!s) { alert('No save for this game yet.'); return; }
-  await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (prof.key ? ' - ' + prof.name : '') + '.sav');
+  if (!s || !s.data) { alert('No save for this game yet' + (prof.name ? ' for ' + prof.name : '') + '.'); return; }
+  await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (prof.name ? ' - ' + prof.name : '') + '.sav');
 }
 
 // ------------------------------------------------------------------ Kestrel Blue builder (your ROM stays on this device)
@@ -1503,12 +1569,12 @@ $('#game-sheet').addEventListener('click', async (e) => {
   } else if (act === 'delete') {
     if (!confirm('Remove ' + g.name + ' and its save from Kestrel on this device? Export the save first if you want to keep it.')) return;
     await DB.del('games', g.id); await DB.del('roms', g.id);
-    for (const p of await Profiles.list(g)) { const sk = p.key ? g.id + '@' + p.key : g.id; await DB.del('saves', sk); for (let s = 1; s <= 5; s++) await DB.del('states', sk + ':' + s); }
+    for (const p of await Profiles.list()) await Profiles.moveGameData(g, p.key, null, true);
     closeSheets(); Library.render();
   }
 });
 
-$('#btn-menu').addEventListener('click', () => { Player.pause(); openSheet('#menu-sheet'); $('#menu-sheet [data-act=sound]').textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); $('#menu-sheet [data-act=guide]').textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); $('#menu-sheet [data-act=profiles]').textContent = 'Profile: ' + Player.profile + '…'; });
+$('#btn-menu').addEventListener('click', () => { Player.pause(); openSheet('#menu-sheet'); $('#menu-sheet [data-act=sound]').textContent = 'Sound: ' + (Audio.enabled ? 'on' : 'off'); $('#menu-sheet [data-act=guide]').textContent = 'Guide path: ' + (Assist.guide ? 'on' : 'off'); $('#menu-sheet [data-act=profiles]').textContent = 'Profile: ' + (Player.profile || 'Me') + ' (who is playing)…'; });
 $('#btn-menu').addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 $('#state-slot').addEventListener('change', (e) => { Player.slot = +e.target.value; });
 $('#menu-sheet').addEventListener('click', async (e) => {
@@ -1600,7 +1666,7 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   else if (act === 'clear-bios') { await DB.del('settings', 'gba-bios'); $('#bios-status').textContent = 'Not set: the built-in replacement is used.'; }
   else if (act === 'backup') {
     const games = await DB.all('games'); let n = 0;
-    for (const g of games) for (const pr of await Profiles.list(g)) { const s = await DB.get('saves', pr.key ? g.id + '@' + pr.key : g.id); if (s) { await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (pr.key ? ' - ' + pr.name : '') + '.sav'); n++; } }
+    for (const g of games) for (const pr of await Profiles.list()) { const s = await DB.get('saves', Profiles.sk(g, pr.key)); if (s && s.data) { await shareOrDownload(new Uint8Array(s.data), g.name.replace(/[\\/:*?"<>|]/g, '') + (pr.name ? ' - ' + pr.name : '') + '.sav'); n++; } }
     if (!n) alert('No saves yet.');
   }
 });
@@ -1753,7 +1819,7 @@ const P3 = {
     if (!src) return;
     this.game = game; this.on = true;
     Player.game = game; Player.skey = '3ds:' + await Profiles.saveKey(game);
-    Player.profile = (await Profiles.current(game)).name;
+    Player.profile = (await Profiles.current()).name;
     const saved = await DB.get('saves', Player.skey);
     this.files = new Map(saved && saved.files ? saved.files.map((f) => [f.p, f.d]) : []);
     game.played = Date.now(); await DB.put('games', game);
@@ -1901,6 +1967,7 @@ const DsTouch = {
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $('#install-hint').classList.remove('hidden');
   await Library.render();
+  await ProfileUI.startup();
   if (!(await setting('setupShown', false)) && !(await DB.all('games')).length) { await setSetting('setupShown', true); Setup.open(); }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
