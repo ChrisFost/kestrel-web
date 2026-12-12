@@ -349,7 +349,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v52 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v53 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1618,10 +1618,59 @@ const TapWalk = {
       const r = e.currentTarget.getBoundingClientRect();
       let x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
       if (Player.game.system === 'nds' && Player.dsSingle) { x = Math.floor((e.clientX - r.left) / r.width * 256); y = Math.floor((e.clientY - r.top) / r.height * 192) + 192 * Player.dsShow; }
-      const msg = Core.m.UTF8ToString(Core.m._k_walk_tap(x, y));
-      if (msg) toast(msg, /^Tap again/.test(msg) ? 2600 : 1600);
-      this.was = !!Core.m._k_walk_active();
+      this.closeToss();
+      // on a bag item: a short tap picks it (on release), a long press offers to toss it
+      const item = Core.m._k_toss_name ? Core.m.UTF8ToString(Core.m._k_toss_name(x, y)) : '';
+      if (item) {
+        const id = e.pointerId, cx = e.clientX, cy = e.clientY;
+        const t = setTimeout(() => { this.press = null; this.tossBox(item, x, y, cx, cy); }, 500);
+        this.press = { id, x, y, t };
+        return;
+      }
+      this.tap(x, y);
     });
+    const release = (e) => {
+      const p = this.press; if (!p || p.id !== e.pointerId) return;
+      clearTimeout(p.t); this.press = null;
+      if (e.type === 'pointerup') this.tap(p.x, p.y);
+    };
+    $('#screen').addEventListener('pointerup', release); $('#screen').addEventListener('pointercancel', release);
+    // computer: right-click an item to toss it
+    $('#screen').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (!this.on || !Player.game || !Core || !Core.m._k_toss_name) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      const x = Math.floor((e.clientX - r.left) / r.width * Player.w), y = Math.floor((e.clientY - r.top) / r.height * Player.h);
+      const item = Core.m.UTF8ToString(Core.m._k_toss_name(x, y));
+      if (item) this.tossBox(item, x, y, e.clientX, e.clientY);
+    });
+  },
+  tap(x, y) {
+    const msg = Core.m.UTF8ToString(Core.m._k_walk_tap(x, y));
+    if (msg) toast(msg, /^Tap again/.test(msg) ? 2600 : 1600);
+    this.was = !!Core.m._k_walk_active();
+  },
+  // the toss square: tap it to throw the item away (all of it), tap anywhere else to keep it
+  tossBox(item, x, y, cx, cy) {
+    this.closeToss();
+    if (Pad.click) Pad.tick();
+    const b = document.createElement('button');
+    b.id = 'toss-box';
+    b.textContent = '🗑 Toss ' + item + '?';
+    b.style.cssText = 'position:fixed;z-index:60;padding:12px 16px;border-radius:12px;border:2px solid #ff8a7a;background:#3a1d1d;color:#fff;font:700 16px system-ui;box-shadow:0 4px 16px #0008';
+    b.style.left = Math.max(8, Math.min(window.innerWidth - 220, cx - 90)) + 'px';
+    b.style.top = Math.max(8, cy - 70) + 'px';
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation(); this.closeToss();
+      const msg = Core.m.UTF8ToString(Core.m._k_toss(x, y));
+      toast(msg || 'Tossing ' + item + '…', 1400); this.was = !!Core.m._k_walk_active();
+    });
+    document.body.appendChild(b);
+    setTimeout(() => { this.tossOff = (e) => { if (e.target !== b) this.closeToss(); }; document.addEventListener('pointerdown', this.tossOff, true); }, 0);
+  },
+  closeToss() {
+    const b = document.getElementById('toss-box'); if (b) b.remove();
+    if (this.tossOff) { document.removeEventListener('pointerdown', this.tossOff, true); this.tossOff = null; }
   },
   set(on) { this.on = on; document.body.classList.toggle('tapwalk', on); if (!on && Core && Core.m._k_walk_cancel) Core.m._k_walk_cancel(); },
   // after each shown frame: a marker on the target, and a note when a walk ends early

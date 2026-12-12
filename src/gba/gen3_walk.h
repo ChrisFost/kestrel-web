@@ -51,6 +51,9 @@ public:
         if (m.peek8(A.lock)) return field_menu_tap(m, sx, sy);
         return start(m, sx, sy);
     }
+    // bag toss (long press / right-click): not in Gen 3 yet
+    template <class M> std::string toss_name(M&, int, int) { return ""; }
+    template <class M> std::string toss(M&, int, int) { return "Tossing works in Red/Blue so far"; }
     bool supported() const { return ok_; }
     bool active() const { return active_; }
     bool walking_path() const { return active_ && mode_ == WALK; }
@@ -98,7 +101,7 @@ public:
         if (!snap(m, s) || s.layout != layout_) { cancel(""); return 0; } // walked through a door / onto the next map
         { int pxs, pys, wx, wy; player_screen(m, s, pxs, pys); drawn_world(m, s, wx, wy); target_x = pxs + gx_ * 16 - wx; target_y = pys + gy_ * 16 - wy; }
         if (face_) { // standing next to the thing tapped: turn to it
-            if (++face_frames_ > 3 || s.facing == face_dir_) { active_ = false; status.clear(); Snap t; if (snap(m, t)) offer(m, t); return 0; }
+            if (++face_frames_ > 3 || s.facing == face_dir_) { active_ = false; status.clear(); Snap t; if (snap(m, t)) arrived(m, t); return 0; }
             return face_;
         }
         if (s.px != last_x_ || s.py != last_y_) { last_x_ = s.px; last_y_ = s.py; stuck_ = 0; if (!plan(m, s)) { active_ = false; return 0; } }
@@ -111,7 +114,7 @@ public:
             was_at_end_ = true;
             if (++settle_ < 8) return 0;
             if (face_after_) { face_ = face_after_; face_dir_ = face_dir_after_; face_frames_ = 0; return face_; }
-            active_ = false; status.clear(); offer(m, s); return 0;
+            active_ = false; status.clear(); arrived(m, s); return 0;
         }
         settle_ = 0;
         if (was_at_end_) { was_at_end_ = false; if (++overshoot_ > 3) { cancel("Overshot the spot"); return 0; } }
@@ -293,6 +296,11 @@ private:
         add(gx_, gy_); add(tx, ty); add(s.px, s.py);
         status = verb(act, strength_layout_ == s.layout);
         return true;
+    }
+    // end of a walk: people, signs, PCs and item balls straight away (that's what tapping them means);
+    // doors and field moves wait for the second tap
+    template <class M> void arrived(M& m, const Snap& s) {
+        if (offer(m, s) && (pend_.act == TALK || pend_.act == READ || pend_.act == PICKUP)) { status.clear(); run_pending(m, s); }
     }
     template <class M> std::string run_pending(M& m, const Snap& s) {
         Pend p = pend_; pend_ = Pend{};
@@ -670,7 +678,7 @@ private:
             if (md == 2 && (ddx == 0 || ddy == 0)) { int mi = (end_y_ + ddy / 2) * s.w + end_x_ + ddx / 2; counter = B(mi) == 0x80; }
             if ((md == 1 && !goal_free) || counter) {
                 int what = thing_at(m, s, gx_, gy_);
-                if (what || md == 1) { set_face(d); act_ = what; act_x_ = gx_; act_y_ = gy_; }
+                if (what || md == 1) { set_face(d); act_ = what ? what : TALK; act_x_ = gx_; act_y_ = gy_; } // PC, TV, shelf...: press A
             }
         }
         return true;
