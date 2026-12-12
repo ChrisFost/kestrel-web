@@ -20,6 +20,7 @@
   <header class="topbar">
     <h1>Kestrel</h1>
     <div class="top-actions">
+      <button id="btn-who" class="icon-btn who-btn" aria-label="Who is playing">👤</button>
       <button id="btn-share" class="icon-btn share-btn" aria-label="Share a link to Kestrel">Share link</button>
       <button id="btn-settings" class="icon-btn" aria-label="Settings">⚙︎</button>
     </div>
@@ -114,7 +115,6 @@
 <div id="game-sheet" class="sheet hidden">
   <h2 id="game-sheet-title">Game</h2>
   <button data-act="play">Play</button>
-  <button data-act="profiles">Profiles (who is playing)…</button>
   <button data-act="export-save">Export save file</button>
   <button data-act="import-save">Import save file…</button>
   <button data-act="rename">Rename</button>
@@ -168,8 +168,8 @@
 </div>
 
 <div id="profile-sheet" class="sheet hidden">
-  <h2>Profiles</h2>
-  <p class="small"><span id="profile-game"></span>: each profile has its own save, save states and cheats.</p>
+  <h2 id="profile-title">Profiles</h2>
+  <p class="small">One profile per person. Each person's saves, save states and cheats for every game are kept in their profile.</p>
   <div id="profile-list" class="profile-list"></div>
   <button data-act="add">+ New profile</button>
   <button data-act="close">Close</button>
