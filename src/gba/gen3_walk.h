@@ -16,6 +16,7 @@
 #include <deque>
 #include <string>
 #include <vector>
+#include "../common/interact.h"
 
 namespace gen3 {
 
@@ -115,8 +116,11 @@ public:
         if (!snap(m, s) || s.layout != layout_) { cancel(""); return 0; } // walked through a door / onto the next map
         { int pxs, pys, wx, wy; player_screen(m, s, pxs, pys); drawn_world(m, s, wx, wy); target_x = pxs + gx_ * 16 - wx; target_y = pys + gy_ * 16 - wy; }
         if (face_) { // standing next to the thing tapped: turn to it
-            if (++face_frames_ > 3 || s.facing == face_dir_) { active_ = false; status.clear(); Snap t; if (snap(m, t)) arrived(m, t); return 0; }
-            return face_;
+            // tap the direction (a short press turns without stepping, even toward a free tile with a hidden
+            // item), then look; the game ignores it for a few frames after a step, so try a few times
+            int f = face_frames_++;
+            if ((f % 8 == 7 && s.facing == face_dir_) || f > 48) { active_ = false; status.clear(); Snap t; if (snap(m, t)) arrived(m, t); return 0; }
+            return f % 8 < 2 ? face_ : 0;
         }
         if (s.px != last_x_ || s.py != last_y_) { last_x_ = s.px; last_y_ = s.py; stuck_ = 0; if (!plan(m, s)) { active_ = false; return 0; } }
         else if (++stuck_ > 45) { // held a direction for 3/4 s without moving: something's in the way
@@ -720,7 +724,6 @@ private:
         int start = s.py * s.w + s.px;
         int s0 = st(start, s.elev, s.surfing ? 1 : 0);
         prev[s0] = -1; q.push_back(s0);
-        bool goal_free = !(g[goal] & 0x0C00) && !occ[goal] && (g[goal] & 0x3FF) != 0x3FF;
         // what was tapped: water to Surf on, a waterfall to climb (only while surfing)
         bool want_surf = !s.surfing && surfable(B(goal)) && B(goal) != 0x13;
         bool want_fall = s.surfing && B(goal) == 0x13;
@@ -783,23 +786,73 @@ private:
             }
             if (best >= 0) { found = best; act_ = want_fall ? WATERFALL : SURF; act_face = bd; }
         }
+        if (!act_) {
+            // everything else: the shared tap engine decides; this game only says what is where
+            auto best_state = [&](int c) { int bu = -1; for (int k = 0; k < 32; k++) { int u = c * 32 + k; if (dist[u] >= 0 && (bu < 0 || dist[u] < dist[bu])) bu = u; } return bu; };
+            uint32_t ev = r32(m, A.header + 4);
+            int nbg = 0; uint32_t bgl = 0;
+            if (rom_ptr(ev)) { nbg = m.peek8(ev + 3); bgl = r32(m, ev + 0x10); if (nbg >= 128 || !rom_ptr(bgl)) nbg = 0; }
+            interact::Map IM; IM.w = s.w; IM.h = s.h;
+            IM.dist = [&](int x, int y) { int u = best_state(y * s.w + x); return u < 0 ? -1 : dist[u]; };
+            IM.solid = [&](int x, int y) {
+                int i = y * s.w + x;
+                if ((g[i] & 0x0C00) || occ[i] || (g[i] & 0x3FF) == 0x3FF) return true;
+                return !s.surfing && surfable(B(i));
+            };
+            IM.counter = [&](int x, int y) { return B(y * s.w + x) == 0x80; };
+            IM.what = [&](int x, int y) {
+                using K = interact::Kind;
+                int k = obj_at(m, x, y);
+                if (k >= 0) {
+                    int gfx = m.peek8(A.objs + k * 0x24 + 5);
+                    int tree = A.frlg ? 95 : 82, rock = A.frlg ? 96 : 86, boulder = A.frlg ? 97 : 87, ball = A.frlg ? 92 : 59;
+                    return gfx == tree ? K::Cut : gfx == rock ? K::Smash : gfx == boulder ? K::Strength : gfx == ball ? K::Item : K::Person;
+                }
+                for (int i = 0; i < nbg; i++) {     // signs, hidden items, secret bases (the map's background events)
+                    uint32_t b = bgl + i * 12;
+                    if ((int16_t)r16(m, b) + kOff != x || (int16_t)r16(m, b + 2) + kOff != y) continue;
+                    int kind = m.peek8(b + 5);
+                    return kind < 5 ? K::Sign : kind == 7 ? K::Hidden : K::Object;
+                }
+                int i = y * s.w + x;
+                if (!s.surfing && surfable(B(i)) && B(i) != 0x13) return K::Surf;
+                if (warp[i]) return arrow_dir(B(i)) ? K::Exit : K::Warp;
+                return K::None;
+            };
+            IM.face_ok = [&](int x, int y, int dx, int dy) {   // a sign that only reads facing one way (gym statues: from below)
+                for (int i = 0; i < nbg; i++) {
+                    uint32_t b = bgl + i * 12;
+                    if ((int16_t)r16(m, b) + kOff != x || (int16_t)r16(m, b + 2) + kOff != y) continue;
+                    int kind = m.peek8(b + 5);
+                    if (kind == 1) return dy < 0; if (kind == 2) return dy > 0; if (kind == 3) return dx > 0; if (kind == 4) return dx < 0;
+                }
+                return true;
+            };
+            interact::Plan P = interact::resolve(IM, gx_, gy_);
+#ifdef KTAPDBG
+            fprintf(stderr, "tap %d,%d me %d,%d -> ok %d stand %d,%d target %d,%d face %d,%d kind %d use %d (what at tap %d)\n", gx_, gy_, s.px, s.py, P.ok, P.sx, P.sy, P.tx, P.ty, P.dx, P.dy, (int)P.kind, (int)P.use, (int)IM.what(gx_, gy_));
+#endif
+            if (!P.ok) { status = "Can't get there from here"; return false; }
+            int u = best_state(P.sy * s.w + P.sx);
+            if (u >= 0) found = u;
+            if (P.use != interact::Use::Walk && interact::faced(P.kind)) {
+                using K = interact::Kind;
+                switch (P.kind) {
+                case K::Cut: act_ = CUT; break; case K::Smash: act_ = SMASH; break; case K::Strength: act_ = STRENGTH; break;
+                case K::Surf: act_ = SURF; break; case K::Item: case K::Hidden: act_ = PICKUP; break; case K::Sign: act_ = READ; break;
+                default: act_ = TALK; break;
+                }
+                act_x_ = P.tx; act_y_ = P.ty;
+                act_face = P.dx > 0 ? DIR_E : P.dx < 0 ? DIR_W : P.dy > 0 ? DIR_S : DIR_N;
+            }
+        }
         plan_.clear();
         for (int u = found; u != -1; u = prev[u]) plan_.push_back(u / 32);
         std::reverse(plan_.begin(), plan_.end());
         end_x_ = plan_.back() % s.w; end_y_ = plan_.back() / s.w;
         face_after_ = 0;
         auto set_face = [&](int d) { face_dir_after_ = d; face_after_ = d == DIR_E ? kRight : d == DIR_W ? kLeft : d == DIR_S ? kDown : kUp; };
-        if (act_) { set_face(act_face); return true; }
-        {   // a person, sign, tree, rock or boulder: walk next to it (or across a counter) and turn to it
-            int ddx = gx_ - end_x_, ddy = gy_ - end_y_, md = std::abs(ddx) + std::abs(ddy);
-            int d = ddx > 0 ? DIR_E : ddx < 0 ? DIR_W : ddy > 0 ? DIR_S : DIR_N;
-            bool counter = false;
-            if (md == 2 && (ddx == 0 || ddy == 0)) { int mi = (end_y_ + ddy / 2) * s.w + end_x_ + ddx / 2; counter = B(mi) == 0x80; }
-            if ((md == 1 && !goal_free) || counter) {
-                int what = thing_at(m, s, gx_, gy_);
-                if (what || md == 1) { set_face(d); act_ = what ? what : TALK; act_x_ = gx_; act_y_ = gy_; } // PC, TV, shelf...: press A
-            }
-        }
+        if (act_) set_face(act_face);
         return true;
     }
 };

@@ -385,7 +385,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v54 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v55 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
