@@ -48,7 +48,7 @@ uint8_t g_gb_keys = 0;
 uint16_t g_gba_keys = 0;
 gen3::Walk g_walk3;   // tap to walk, GBA Pokémon
 gen5::Walk g_walk5;   // tap to walk, Black 2 / White 2
-bool g5_game() { if (!g_nds) return false; std::string c = g_nds->game_code(); return c.size() >= 3 && c[0] == 'I' && c[1] == 'R' && (c[2] == 'D' || c[2] == 'E'); }
+bool g5_game() { if (!g_nds) return false; std::string c = g_nds->game_code(); return c.size() >= 3 && c[0] == 'I' && c[1] == 'R' && (c[2] == 'A' || c[2] == 'B' || c[2] == 'D' || c[2] == 'E'); }
 std::string g_walk_msg;
 bool g_np_active_c();
 std::unique_ptr<gen1::Assist> g_assist_p;
@@ -348,7 +348,7 @@ EMSCRIPTEN_KEEPALIVE int k_state_set(int len) {
 // ---------------- tap to walk (Pokémon Gen 1 + Gen 3). x, y = pixel on the game screen.
 // Returns "" when the player starts walking, else a short reason to show.
 EMSCRIPTEN_KEEPALIVE const char* k_walk_tap(int x, int y) {
-    if (g_nds) g_walk_msg = !g5_game() ? "Tap to walk works in Pokémon Black 2 and White 2" : g_dsnp_run ? "Not while linked" : (y >= 192 ? "" : g_walk5.tap(g_nds->main_ram(), g_nds->top(), x, y));
+    if (g_nds) g_walk_msg = !g5_game() ? "Tap to walk works in Pokémon Black, White, Black 2 and White 2" : g_dsnp_run ? "Not while linked" : (y >= 192 ? "" : g_walk5.tap(g_nds->main_ram(), g_nds->top(), x, y));
     else if (g_gba) g_walk_msg = g_np_active_c() ? "Not while linked" : g_walk3.tap(*g_gba, x, y);
     else if (g_gb && g_assist_on) g_walk_msg = g_assist.tap(*g_gb, x, y);
     else g_walk_msg = "Tap to walk works in the Pokémon games";
