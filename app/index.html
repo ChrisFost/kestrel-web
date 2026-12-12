@@ -51,8 +51,6 @@
   <div id="screen-wrap">
     <canvas id="screen" width="240" height="160"></canvas>
     <canvas id="overlay" width="640" height="576"></canvas>
-    <canvas id="pip" class="pip hidden" width="256" height="192" title="Tap to swap screens"></canvas>
-    <button id="btn-swap" class="swap-btn hidden" aria-label="Swap DS screens">⇅</button>
     <div id="toast" class="toast hidden"></div>
     <div id="link-badge" class="link-badge hidden">LINK</div>
     <button id="btn-type" class="type-btn hidden">⌨︎ Type name</button>
@@ -84,6 +82,10 @@
     </div>
     <div class="app-ver pad-ver"></div>
   </div>
+  <!-- DS/3DS landscape: the other screen, small (outside the screen box so the see-through buttons of
+       "biggest screen" can't cover it) -->
+  <canvas id="pip" class="pip hidden" width="256" height="192" title="Tap to swap screens"></canvas>
+  <button id="btn-swap" class="swap-btn hidden" aria-label="Swap DS screens">⇅</button>
 </section>
 
 <!-- ============ dialogs ============ -->
