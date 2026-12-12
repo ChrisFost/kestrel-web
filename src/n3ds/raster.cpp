@@ -785,6 +785,8 @@ struct RasterPool {
         if (const char* e = getenv("KESTREL_3DS_THREADS")) n = std::max(1, std::min(atoi(e), 32));
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
         n = 1;   // no threads in the plain web build
+#elif defined(__EMSCRIPTEN_PTHREADS__)
+        n = std::min(n, 7);   // the page's pthread pool holds at most 6 helpers (it must exist before the first draw)
 #endif
         for (int i = 1; i < n; i++) std::thread([this, i] { loop(i); }).detach();
     }

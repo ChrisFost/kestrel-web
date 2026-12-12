@@ -2,13 +2,29 @@
 // The game file never leaves the phone: it is read here, in pieces, from the File/Blob the page hands over
 // (or from the app's private storage, OPFS). Keys stay in memory; the save folder is sent back to the page,
 // which keeps it in IndexedDB.
-/* global Kestrel3DS, FileReaderSync */
-importScripts('kestrel-3ds.js');
+/* global Kestrel3DS, Kestrel3DSMT, FileReaderSync */
+// Threaded core (drawing split over the phone's cores) when the page is cross-origin isolated (sw.js adds the
+// headers), else the one-thread core. If the threaded one can't start (memory, old Safari), fall back.
+const CAN_MT = self.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined' && !self.name.includes('nomt');
+async function makeCore() {
+  if (CAN_MT) {
+    try { importScripts('kestrel-3ds-mt.js'); return { M: await Kestrel3DSMT({ locateFile: (f) => f, mainScriptUrlOrBlob: 'kestrel-3ds-mt.js' }), mt: true }; }
+    catch (e) { postMessage({ t: 'note', msg: 'threads off: ' + (e && e.message || e) }); }
+  }
+  importScripts('kestrel-3ds.js');
+  return { M: await Kestrel3DS({ locateFile: (f) => f }), mt: false };
+}
+// views of the core's memory (it can grow, and with threads the old views go stale)
+let H8 = null, H16 = null, H32 = null;
+function heap() {
+  const b = M.wasmMemory ? M.wasmMemory.buffer : M.HEAPU8.buffer;
+  if (!H8 || H8.buffer !== b) { H8 = new Uint8Array(b); H16 = new Int16Array(b); H32 = new Uint32Array(b); }
+}
 
-let M = null, file = null, parts = null, partSize = 0, reader = null, running = false, keys = 0, touch = 0, tx = 0, ty = 0;
+let M = null, MT = false, file = null, parts = null, partSize = 0, reader = null, running = false, keys = 0, touch = 0, tx = 0, ty = 0;
 let frames = 0, fpsT = 0, fpsN = 0, fps = 0, nextT = 0, saveT = 0;
 const FRAME_MS = 1000 / 59.83;
-const hashes = new Map();
+const hashes = new Map(), stamps = new Map();
 
 // ---- game file reads with a small block cache (RomFS reads are many and small)
 const BLOCK = 256 * 1024, MAX_BLOCKS = 256; // 64 MB
@@ -40,13 +56,14 @@ function read(off, n, dst) {
   let done = 0;
   if (n >= 4 * BLOCK) { // big reads (code, large files) skip the cache
     const u8 = rawRead(off, n);
-    M.HEAPU8.set(u8, dst); return u8.length;
+    heap(); H8.set(u8, dst); return u8.length;
   }
+  heap();
   while (done < n) {
     const p = off + done, bi = Math.floor(p / BLOCK), b = block(bi), o = p - bi * BLOCK;
     const k = Math.min(n - done, b.length - o);
     if (k <= 0) break;
-    M.HEAPU8.set(b.subarray(o, o + k), dst + done); done += k;
+    H8.set(b.subarray(o, o + k), dst + done); done += k;
   }
   return done;
 }
@@ -64,12 +81,29 @@ function fnv(u8) { let h = 0x811c9dc5; for (let i = 0; i < u8.length; i++) { h ^
 function syncSaves(force) {
   const changed = [];
   for (const p of walk('/user', [])) {
+    const st = M.FS.stat(p), stamp = +st.mtime + ':' + st.size;
+    if (!force && stamps.get(p) === stamp) continue; // unchanged since last look: skip reading and hashing it
+    if (Date.now() - st.mtime > 3000) stamps.set(p, stamp); else stamps.delete(p); // fresh writes: look again next time
     const d = M.FS.readFile(p), h = fnv(d) ^ d.length;
     if (force || hashes.get(p) !== h) { hashes.set(p, h); changed.push({ p, d: d.slice().buffer }); }
   }
   if (changed.length) postMessage({ t: 'save', files: changed }, changed.map((f) => f.d));
 }
 function mkdirs(p) { let cur = ''; for (const part of p.split('/').slice(1, -1)) { cur += '/' + part; try { M.FS.mkdir(cur); } catch (e) { /* exists */ } } }
+
+// ---- frame skip: when a frame takes longer than the 3DS allows, draw only every 2nd (then 3rd) game frame.
+// Steps back down when there is plenty of time to spare. Off when the player turns it off in Settings.
+let skipOn = true, skip = 0, msAvg = 0, skipT = 0;
+function autoSkip(ms) {
+  msAvg = msAvg ? msAvg * 0.95 + ms * 0.05 : ms;
+  const now = performance.now();
+  if (!skipOn) { if (skip) { skip = 0; M._k3_set_skip(0); } return; }
+  if (now - skipT < 2000) return;
+  let want = skip;
+  if (msAvg > FRAME_MS * 0.97 && skip < 2) want = skip + 1;
+  else if (skip > 0 && msAvg < FRAME_MS * 0.45) want = skip - 1;
+  if (want !== skip) { skip = want; M._k3_set_skip(skip); skipT = now; msAvg = 0; }
+}
 
 // ---- main loop: one frame per tick at the 3DS rate, as fast as possible when behind
 const ch = new MessageChannel();
@@ -83,13 +117,16 @@ function tick() {
   const now = performance.now();
   if (now < nextT - 1) { schedule(); return; }
   nextT = Math.max(nextT + FRAME_MS, now - FRAME_MS * 2);
+  const t0 = performance.now();
   const ok = M._k3_frame(keys, touch, tx, ty);
+  autoSkip(performance.now() - t0);
   frames++; fpsN++;
   if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsT = now; fpsN = 0; }
-  const p = M._k3_frame_rgba() >> 2, px = M.HEAPU32.slice(p, p + 400 * 480);
-  const al = M._k3_audio_len(), a = al ? M.HEAP16.slice(M._k3_audio() >> 1, (M._k3_audio() >> 1) + al) : null;
+  const p = M._k3_frame_rgba() >> 2; heap();
+  const px = H32.slice(p, p + 400 * 480);
+  const al = M._k3_audio_len(), a = al ? H16.slice(M._k3_audio() >> 1, (M._k3_audio() >> 1) + al) : null;
   M._k3_audio_clear();
-  postMessage({ t: 'frame', px: px.buffer, audio: a ? a.buffer : null, fps }, a ? [px.buffer, a.buffer] : [px.buffer]);
+  postMessage({ t: 'frame', px: px.buffer, audio: a ? a.buffer : null, fps, threads: M._k3_threads(), skip }, a ? [px.buffer, a.buffer] : [px.buffer]);
   if (now - saveT > 2000) { saveT = now; try { syncSaves(false); } catch (e) { /* ignore */ } }
   if (!ok) { running = false; syncSaves(false); postMessage({ t: 'stopped', reason: M.UTF8ToString(M._k3_stop_reason()) }); return; }
   schedule();
@@ -146,8 +183,8 @@ onmessage = async (e) => {
   try {
     if (m.t === 'copy') { if (m.part) PART = m.part; await copyToOpfs(m.file, m.name); return; }
     if (m.t === 'start') {
-      if (!M) M = await Kestrel3DS({ locateFile: (f) => f });
-      file = m.file || null; parts = m.parts || null; partSize = m.partSize || 0; reader = new FileReaderSync(); cache.clear(); hashes.clear();
+      if (!M) ({ M, mt: MT } = await makeCore());
+      file = m.file || null; parts = m.parts || null; partSize = m.partSize || 0; reader = new FileReaderSync(); cache.clear(); hashes.clear(); stamps.clear();
       total = parts ? m.size : file.size;
       M.k3Read = read;
       try { M.FS.mkdir('/user'); } catch (_) { /* exists */ }
@@ -158,8 +195,10 @@ onmessage = async (e) => {
       }
       M.FS.writeFile('/keys.txt', ''); // keys only needed while loading
       postMessage({ t: 'ready', title: M._k3_title_id() });
+      skipOn = m.skip !== false; skip = 0; msAvg = 0; skipT = performance.now();
       running = true; nextT = performance.now(); fpsT = nextT; saveT = nextT; tick();
-    } else if (m.t === 'input') { keys = m.k; touch = m.touch; tx = m.x; ty = m.y; }
+    } else if (m.t === 'skip') { skipOn = !!m.on; }
+    else if (m.t === 'input') { keys = m.k; touch = m.touch; tx = m.x; ty = m.y; }
     else if (m.t === 'pause') { running = false; syncSaves(false); }
     else if (m.t === 'resume') { if (!running && M) { running = true; nextT = performance.now(); tick(); } }
     else if (m.t === 'quit') { running = false; if (M) { syncSaves(false); M._k3_close(); } postMessage({ t: 'closed' }); }

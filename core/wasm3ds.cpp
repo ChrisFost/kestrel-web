@@ -60,6 +60,8 @@ EMSCRIPTEN_KEEPALIVE int16_t* k3_audio() { return g_audio.data(); }
 EMSCRIPTEN_KEEPALIVE int k3_audio_len() { return (int)g_audio.size(); }
 EMSCRIPTEN_KEEPALIVE void k3_audio_clear() { g_audio.clear(); }
 EMSCRIPTEN_KEEPALIVE double k3_title_id() { return g_s && g_s->rom ? (double)g_s->rom->program_id : 0; }
+EMSCRIPTEN_KEEPALIVE void k3_set_skip(int n) { if (g_s) g_s->gpu->skip_level = n < 0 ? 0 : n > 3 ? 3 : n; }
+EMSCRIPTEN_KEEPALIVE int k3_threads() { return n3ds::gpu_threads(); }
 EMSCRIPTEN_KEEPALIVE void k3_close() { g_s.reset(); }
 
 }

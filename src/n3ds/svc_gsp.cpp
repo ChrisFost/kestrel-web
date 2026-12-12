@@ -44,6 +44,7 @@ class GspService : public Service {
     }
 
     void set_fb(int scr, const uint32_t* w) {
+        if (scr == 0) sys.gpu->game_frame_swap();   // top screen got a new picture: one game frame done
         Gpu::Fb& fb = sys.gpu->screen_fb[scr];
         uint32_t addr = w[0] ? w[2] : w[1];
         // active framebuffer select: w[0]; left = w[1], right = w[2] per 3dbrew FramebufferInfo
