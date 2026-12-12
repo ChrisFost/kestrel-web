@@ -29,6 +29,11 @@
     To keep your games and saves safe, add Kestrel to your Home Screen with <b>Safari's own menu</b> (not Kestrel's Share link button): tap <b>⋯</b> or the share icon <b>(square with an arrow)</b> in Safari's address bar, then <b>Share</b> if needed, then <b>View More</b> and <b>Add to Home Screen</b>.
     <br><span class="small">The first time you open it from the Home Screen, iPhone may briefly say Safari isn't connected to the internet. That's normal. Wait a few seconds and Kestrel opens.</span>
   </div>
+  <div id="backup-hint" class="hint hidden">
+    <b>Back up your saves.</b> Kestrel keeps them in this browser's storage, which the phone can clear (for example
+    when space runs low or Safari's website data is cleared). Export them now and then to Files or iCloud Drive.
+    <div class="hint-actions"><button data-bk="now">Back up now</button> <button data-bk="later">Later</button></div>
+  </div>
   <div id="games" class="games"></div>
   <div id="empty" class="empty hidden">
     <p>No games yet.</p>
@@ -129,14 +134,14 @@
   <h2>Link cable</h2>
   <p class="small">Connect with someone else's Kestrel (any network). Both players need the same game family, e.g. Red/Blue/Yellow, then walk to the Cable Club.</p>
   <ol class="small steps">
-    <li>Player 1 taps <b>Create a room</b>. Kestrel shows a 4-letter code, e.g. <b>K7QM</b>.</li>
+    <li>Player 1 taps <b>Create a room</b>. Kestrel shows a 6-character code, e.g. <b>K7QM2X</b>.</li>
     <li>Player 2 types those 4 letters in the box below and taps <b>Join</b>.</li>
     <li>Both: talk to the Cable Club lady (upstairs in any Pokémon Center). Keep Kestrel open on both phones.</li>
   </ol>
   <div id="link-status" class="status">Not connected</div>
   <button data-act="host">Create a room</button>
   <div class="row">
-    <input id="link-code" placeholder="4-letter code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="8">
+    <input id="link-code" placeholder="Room code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="8">
     <button data-act="join">Join</button>
   </div>
   <button data-act="disconnect">Disconnect</button>

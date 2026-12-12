@@ -302,8 +302,8 @@ const Bt = {
       $('#b-mode').onchange = sync;
       $('#b-team').value = S ? this.opts.team : 'random'; $('#b-mode').value = this.mode; sync();
       const readOpts = () => { this.opts = { team: $('#b-team').value, level: $('#b-lv').value, size: +$('#b-size').value, legends: $('#b-leg').checked }; this.mode = $('#b-mode').value; };
-      $('#b-host').onclick = () => { readOpts(); const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 5; i++) c += cs[Math.floor(Math.random() * cs.length)]; Net.connect(c, true); };
-      $('#b-join').onclick = () => { readOpts(); const c = ($('#b-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 3) { $('#b-netst').textContent = 'Type the room code first.'; return; } Net.connect(c, false); }; $('#b-lv').value = this.opts.level; $('#b-size').value = this.opts.size; $('#b-leg').checked = this.opts.legends;
+      $('#b-host').onclick = () => { readOpts(); Net.connect(Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join(''), true); };
+      $('#b-join').onclick = () => { readOpts(); const c = ($('#b-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 4) { $('#b-netst').textContent = 'Type the room code first.'; return; } Net.connect(c, false); }; $('#b-lv').value = this.opts.level; $('#b-size').value = this.opts.size; $('#b-leg').checked = this.opts.legends;
       $('#b-go').onclick = () => {
         this.opts = { team: $('#b-team').value, level: $('#b-lv').value, size: +$('#b-size').value, legends: $('#b-leg').checked }; this.mode = $('#b-mode').value;
         let t0 = this.setLv(this.myTeam()).slice(0, this.opts.size);
@@ -391,7 +391,7 @@ const Net = {
     const lv = Bt.level(); this.team = Bt.setLv(Bt.myTeam()).slice(0, Bt.opts.size).map((m) => ({ pid: m.pid, otid: m.otid, nickname: m.nickname, species: m.species, level: m.level, moves: m.moves, ivs: m.ivs, evs: m.evs, abilityNum: m.abilityNum, friendship: m.friendship, item: m.item, hp: undefined }));
     if (!this.team.length) { alert('Your party is empty.'); return; }
     Bt.mode = 'online'; Bt.b = { over: -1 }; Bt.render();
-    const url = (await this.relay()).replace(/\/$/, '') + `/room/${code}?role=${host ? 'host' : 'join'}`;
+    const url = (await this.relay()).replace(/\/$/, '') + `/room/${code}?role=${host ? 'host' : 'join'}&id=${(() => { try { let v = localStorage.getItem('kestrel-link-id'); if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('kestrel-link-id', v); } return v; } catch (e) { return ''; } })()}`;
     let ws; try { ws = new WebSocket(url); } catch (e) { this.status = 'Could not reach the relay.'; return Bt.render(); }
     ws.binaryType = 'arraybuffer'; this.ws = ws;
     ws.onopen = () => { this.status = host ? 'Waiting for the other player to join…' : 'Connected. Waiting for the room…'; Bt.render(); };

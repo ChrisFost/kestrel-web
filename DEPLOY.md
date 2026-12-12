@@ -18,8 +18,10 @@ Option B, GitHub Pages: repository with `app/` + `deploy/github-pages/pages.yml`
 ## Host the link relay (needed only for trades/battles)
 Cloudflare Workers (free, Durable Objects on SQLite):
     cd relay && npx wrangler deploy                  # prints https://kestrel-relay.<you>.workers.dev
+Redeploy the same way after relay changes (the first deploy with rate limits adds the `Limits` Durable Object
+through migration v2; nothing else to set up). Limits are constants at the top of `relay/worker.js` / `relay/server.mjs`.
 Then set `window.KESTREL_RELAY = 'wss://kestrel-relay.<you>.workers.dev'` in app/config.js
-(or paste it in the app's Settings). Any Node host also works: `node relay/server.mjs` (PORT env).
+(or paste it in the app's Settings). Any Node host also works: `node relay/server.mjs` (PORT env; TRUST_PROXY=1 behind a reverse proxy so limits use the real client address).
 
 ## On the iPhone
 Open the site in Safari -> Share -> Add to Home Screen. Launch from the icon (full screen, works offline).

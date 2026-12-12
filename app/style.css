@@ -23,6 +23,8 @@ input, select { font: inherit; color: var(--text); background: #11131a; border: 
   padding: calc(var(--edge-t) + 10px) calc(var(--safe-r) + 16px) 10px calc(var(--safe-l) + 16px); }
 .topbar h1 { margin: 0; font-size: 26px; letter-spacing: 0.5px; }
 .icon-btn { padding: 8px 12px; font-size: 20px; }
+.hint-actions { margin-top: 8px; display: flex; gap: 8px; }
+.hint-actions button { padding: 6px 12px; border-radius: 8px; }
 .hint { margin: 0 16px 8px; padding: 10px 12px; background: #2a2218; border: 1px solid #5a4020; border-radius: 12px; font-size: 14px; }
 .games { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px calc(var(--safe-r) + 12px) 12px calc(var(--safe-l) + 12px);
   display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; grid-auto-rows: max-content; }

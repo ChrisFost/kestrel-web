@@ -618,7 +618,7 @@ const KBUI = (() => {
     BT = { mode: 'online', me: host ? 0 : 1, fmt, names: ['', ''], teams: [null, null], netMsg: '' };
     ST.screen = 'lobby'; rerender();
     let ws;
-    try { ws = new WebSocket(`${RELAY.replace(/\/$/, '')}/room/${code}?role=${host ? 'host' : 'join'}`); } catch (e) { NET.status = 'Could not reach the relay.'; return rerender(); }
+    try { ws = new WebSocket(`${RELAY.replace(/\/$/, '')}/room/${code}?role=${host ? 'host' : 'join'}&id=${(() => { try { let v = localStorage.getItem('kestrel-link-id'); if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('kestrel-link-id', v); } return v; } catch (e) { return ''; } })()}`); } catch (e) { NET.status = 'Could not reach the relay.'; return rerender(); }
     ws.binaryType = 'arraybuffer'; BT.ws = ws;
     ws.onopen = () => { NET.status = host ? 'Waiting for the other player to join...' : 'Connected. Waiting for the room...'; rerender(); };
     ws.onerror = () => { NET.status = 'Connection problem with the relay.'; if (BT) BT.netMsg = NET.status; rerender(); };
@@ -666,8 +666,8 @@ const KBUI = (() => {
     if (c !== undefined && !BT.pending[1 - BT.me]) { BT.pending[1 - BT.me] = c; delete BT.inbox[BT.step]; }
     const before = BT.step; tryStep(); if (BT.step !== before) pumpInbox();
   }
-  function host() { const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 5; i++) c += cs[Math.floor(Math.random() * cs.length)]; connect(c, true); }
-  function join() { const c = (document.getElementById('roomcode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 3) { ST.msg = 'Type the room code first.'; return rerender(); } ST.room = c; connect(c, false); }
+  function host() { connect(Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join(''), true); }
+  function join() { const c = (document.getElementById('roomcode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length < 4) { ST.msg = 'Type the room code first.'; return rerender(); } ST.room = c; connect(c, false); }
 
   function infoToggle(o) { ST.infoOpen = o; }
   return { infoToggle, skip, pickRom, render, set, togglePick, copyCode, start, prevPick, prevDone, choose, pickMove, untarget, undo, rematch, quit, host, join,
