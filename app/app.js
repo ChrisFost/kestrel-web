@@ -335,7 +335,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v49 (Dec 11)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v50 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1563,7 +1563,7 @@ $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.v
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
 $('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk and select on' : 'Tap to walk and select off'); });
-$('#set-frameskip').addEventListener('change', (e) => { setSetting('frameSkip', e.target.checked); if (Player.game && Player.game.system === 'nds') Player.dsSkip = e.target.checked; });
+$('#set-frameskip').addEventListener('change', (e) => { setSetting('frameSkip', e.target.checked); if (Player.game && Player.game.system === 'nds') Player.dsSkip = e.target.checked; if (P3.on && P3.w) P3.w.postMessage({ t: 'skip', on: e.target.checked }); });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -1753,12 +1753,13 @@ const P3 = {
     Player.layout();
     Audio.clear();
     toast('Starting ' + game.name + '… (the first start takes a while)', 6000);
-    this.worker().postMessage({ t: 'start', file: src.file, parts: src.parts, partSize: src.partSize, size: src.size, keys, user: [...this.files].map(([p, d]) => ({ p, d })) });
+    this.worker().postMessage({ t: 'start', skip: await setting('frameSkip', true), file: src.file, parts: src.parts, partSize: src.partSize, size: src.size, keys, user: [...this.files].map(([p, d]) => ({ p, d })) });
     this.loop();
   },
   msg(m) {
     if (m.t === 'frame') {
       Player.img.data.set(new Uint8ClampedArray(m.px)); this.fresh = true; this.fps = m.fps;
+      this.showFps(m);
       if (m.audio && Audio.enabled) Audio.push(this.resample(new Int16Array(m.audio)));
     } else if (m.t === 'save') {
       for (const f of m.files) this.files.set(f.p, f.d);
@@ -1766,6 +1767,19 @@ const P3 = {
     } else if (m.t === 'ready') toast(this.game.name + ' is running. The lower screen is the touch screen.', 3000);
     else if (m.t === 'error') { alert('Kestrel could not run this 3DS game: ' + m.msg); this.quit(); }
     else if (m.t === 'stopped') { alert('The game stopped: ' + (m.reason || 'unknown reason')); }
+  },
+  // small speed readout in the corner (the 3DS runs at 60 frames a second on a real one)
+  showFps(m) {
+    const now = performance.now();
+    if (now - (this.fpsShown || 0) < 1000) return;
+    this.fpsShown = now;
+    let el = document.getElementById('k3fps');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'k3fps';
+      el.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 4px);left:8px;z-index:50;font:12px system-ui;color:#fff;background:#0008;padding:2px 6px;border-radius:6px;pointer-events:none';
+      document.body.appendChild(el);
+    }
+    el.textContent = Math.round(m.fps || 0) + ' fps' + (m.threads > 1 ? ' · ' + m.threads + ' cores' : '') + (m.skip ? ' · skip ' + m.skip : '');
   },
   loop() {
     const step = () => {
@@ -1797,6 +1811,7 @@ const P3 = {
   async quit() {
     if (!this.on) return;
     this.on = false; cancelAnimationFrame(this.raf);
+    const fe = document.getElementById('k3fps'); if (fe) fe.remove();
     if (this.w) {
       await new Promise((res) => { const w = this.w, t = setTimeout(res, 3000); w.onmessage = (e) => { this.msg(e.data); if (e.data.t === 'closed') { clearTimeout(t); res(); } }; w.postMessage({ t: 'quit' }); });
       this.w.terminate(); this.w = null;
@@ -1871,6 +1886,16 @@ const DsTouch = {
   if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $('#install-hint').classList.remove('hidden');
   await Library.render();
   if (!(await setting('setupShown', false)) && !(await DB.all('games')).length) { await setSetting('setupShown', true); Setup.open(); }
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
+    // the app's own service worker adds the headers that let the 3DS use every core; a page opened before it was
+    // in charge doesn't have them yet, so reload once (only while nothing is running)
+    const iso = () => {
+      if (window.crossOriginIsolated || !navigator.serviceWorker.controller || Player.game) return;
+      if (sessionStorage.getItem('coi-reload')) return;
+      sessionStorage.setItem('coi-reload', '1'); location.reload();
+    };
+    iso(); navigator.serviceWorker.addEventListener('controllerchange', iso);
+  }
   document.addEventListener('touchstart', () => Audio.ctx && Audio.ctx.state !== 'running' && Audio.ctx.resume(), { passive: true });
 })();

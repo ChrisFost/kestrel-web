@@ -210,7 +210,7 @@ void Gpu::vblank() {
         cap_frame = (long)frame_no; capturing = true; cap_state.clear(); save_state(cap_state);
     }
     gsp_apply_fb(sys);
-    for (int scr = 0; scr < 2; scr++) {
+    for (int scr = 0; scr < 2 && !front_skipped; scr++) {   // a skipped frame's picture is not shown
         Fb& f = screen_fb[scr];
         if (!f.valid || !f.addr_left) continue;
         uint8_t* p = sys.phys_ptr(f.addr_left);
@@ -297,8 +297,8 @@ void Gpu::write_reg(uint32_t id, uint32_t value, uint32_t mask) {
         lut_index = (lut_index & ~0xFFu) | ((idx + 1) & 0xFF);
         break;
     }
-    case 0x22E: draw(false); break;
-    case 0x22F: draw(true); break;
+    case 0x22E: if (skip_draws) { skipped_draws++; break; } draw(false); break;
+    case 0x22F: if (skip_draws) { skipped_draws++; break; } draw(true); break;
     case 0x232: fixed_index = v & 0xF; fixed_count = 0; if (fixed_index == 0xF) { immediate_attrs.clear(); strip_n = 0; strip_odd = false; } break;
     case 0x233: case 0x234: case 0x235: {
         fixed_buf[fixed_count++] = v;
@@ -316,7 +316,7 @@ void Gpu::write_reg(uint32_t id, uint32_t value, uint32_t mask) {
                     Vec4 attrs[16];
                     for (uint32_t k = 0; k < 16; k++) attrs[k] = k < total ? immediate_attrs[k] : fixed_attr[k];
                     topology = (regs[0x25E] >> 8) & 3;
-                    OutVertex ov; shade_vertex(attrs, ov); submit_vertex(ov);
+                    if (!skip_draws) { OutVertex ov; shade_vertex(attrs, ov); submit_vertex(ov); }
                     immediate_attrs.clear();
                 }
             } else if (fixed_index < 16) { fixed_attr[fixed_index] = a; fixed_index++; }

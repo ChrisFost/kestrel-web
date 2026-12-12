@@ -85,6 +85,11 @@ class Gpu {
     struct Fb { uint32_t addr_left = 0, addr_right = 0, stride = 0, format = 0, select = 0; bool valid = false; };
     Fb screen_fb[2];
     void vblank();                    // copy framebuffers to sys.fb
+    // frame skip (phone): skip_level N = draw 1 game frame of N+1. A game frame ends when the game hands the top
+    // screen a new framebuffer; draws of a skipped frame are dropped and its picture is never shown (the last
+    // drawn one stays on screen). Copies/fills still run, so the next drawn frame is complete.
+    int skip_level = 0; bool skip_draws = false, front_skipped = false; uint64_t game_frames = 0, skipped_draws = 0;
+    void game_frame_swap() { front_skipped = skip_draws; game_frames++; skip_draws = skip_level > 0 && (game_frames % (uint64_t)(skip_level + 1)) != 0; }
     uint64_t draws = 0, tris = 0, cmdlists = 0;
     uint64_t frame_no = 0;
     // debug: per-draw fragment statistics for one frame (env KESTREL_3DS_FRAGSTATS=<frame>), GX hacks (KESTREL_3DS_GX_HACK bits)
