@@ -22,7 +22,7 @@ function heap() {
 }
 
 let M = null, MT = false, file = null, parts = null, partSize = 0, reader = null, running = false, keys = 0, touch = 0, tx = 0, ty = 0;
-let frames = 0, fpsT = 0, fpsN = 0, fps = 0, nextT = 0, saveT = 0;
+let frames = 0, fpsT = 0, fpsN = 0, fps = 0, nextT = 0, saveT = 0, emuSum = 0, emuMax = 0;
 const FRAME_MS = 1000 / 59.83;
 const hashes = new Map(), stamps = new Map();
 
@@ -119,14 +119,21 @@ function tick() {
   nextT = Math.max(nextT + FRAME_MS, now - FRAME_MS * 2);
   const t0 = performance.now();
   const ok = M._k3_frame(keys, touch, tx, ty);
-  autoSkip(performance.now() - t0);
-  frames++; fpsN++;
-  if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsT = now; fpsN = 0; }
+  const ems = performance.now() - t0;
+  autoSkip(ems);
+  frames++; fpsN++; emuSum += ems; if (ems > emuMax) emuMax = ems;
+  let st = null;
+  if (now - fpsT > 1000) {
+    fps = fpsN * 1000 / (now - fpsT);
+    // one line of numbers a second for the speed log (Settings): emulation time per frame, skip level, memory
+    st = { fps, emuAvg: emuSum / fpsN, emuMax, skip, threads: M._k3_threads(), mt: MT, heapMB: M.HEAPU8.length / 1048576 };
+    fpsT = now; fpsN = 0; emuSum = 0; emuMax = 0;
+  }
   const p = M._k3_frame_rgba() >> 2; heap();
   const px = H32.slice(p, p + 400 * 480);
   const al = M._k3_audio_len(), a = al ? H16.slice(M._k3_audio() >> 1, (M._k3_audio() >> 1) + al) : null;
   M._k3_audio_clear();
-  postMessage({ t: 'frame', px: px.buffer, audio: a ? a.buffer : null, fps, threads: M._k3_threads(), skip }, a ? [px.buffer, a.buffer] : [px.buffer]);
+  postMessage({ t: 'frame', px: px.buffer, audio: a ? a.buffer : null, fps, threads: M._k3_threads(), skip, st }, a ? [px.buffer, a.buffer] : [px.buffer]);
   if (now - saveT > 2000) { saveT = now; try { syncSaves(false); } catch (e) { /* ignore */ } }
   if (!ok) { running = false; syncSaves(false); postMessage({ t: 'stopped', reason: M.UTF8ToString(M._k3_stop_reason()) }); return; }
   schedule();
@@ -196,11 +203,11 @@ onmessage = async (e) => {
       M.FS.writeFile('/keys.txt', ''); // keys only needed while loading
       postMessage({ t: 'ready', title: M._k3_title_id() });
       skipOn = m.skip !== false; skip = 0; msAvg = 0; skipT = performance.now();
-      running = true; nextT = performance.now(); fpsT = nextT; saveT = nextT; tick();
+      running = true; nextT = performance.now(); fpsT = nextT; saveT = nextT; emuSum = 0; emuMax = 0; fpsN = 0; tick();
     } else if (m.t === 'skip') { skipOn = !!m.on; }
     else if (m.t === 'input') { keys = m.k; touch = m.touch; tx = m.x; ty = m.y; }
     else if (m.t === 'pause') { running = false; syncSaves(false); }
-    else if (m.t === 'resume') { if (!running && M) { running = true; nextT = performance.now(); tick(); } }
+    else if (m.t === 'resume') { if (!running && M) { running = true; nextT = performance.now(); fpsT = nextT; fpsN = 0; emuSum = 0; emuMax = 0; tick(); } }
     else if (m.t === 'quit') { running = false; if (M) { syncSaves(false); M._k3_close(); } postMessage({ t: 'closed' }); }
   } catch (err) { postMessage({ t: 'error', msg: String(err && err.message || err) }); }
 };

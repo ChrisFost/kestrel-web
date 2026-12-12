@@ -385,7 +385,7 @@ const Pad = {
   },
 };
 
-const APP_VERSION = 'v55 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
+const APP_VERSION = 'v56 (Dec 12)'; // shown in Settings and the Link sheet, so you can tell which version a phone runs
 document.querySelectorAll('.app-ver').forEach((e) => { e.textContent = 'Kestrel ' + APP_VERSION; });
 // A Home Screen app can stay open for days on an old version: check version.json and offer a one-tap update.
 const Updater = {
@@ -1664,6 +1664,8 @@ $('#btn-settings').addEventListener('click', async () => {
   $('#set-landbig').checked = document.body.classList.contains('land-big');
   $('#set-tapwalk').checked = TapWalk.on;
   $('#set-frameskip').checked = await setting('frameSkip', true);
+  $('#set-k3log').checked = await setting('k3log', false);
+  { const l = await setting('k3log-last', null); if (l) $('#k3log-status').textContent = 'Last log: ' + l.name; }
   $('#ctrkeys-status').textContent = (await setting('ctr-keys', '')) ? 'Your keys are set (kept only on this phone).' : 'Not set: encrypted 3DS games can\'t start.';
   $('#bios-status').textContent = (await setting('gba-bios', null)) ? 'Your BIOS is set.' : 'Not set: the built-in replacement is used.';
   if (navigator.storage && navigator.storage.estimate) {
@@ -1677,6 +1679,7 @@ $('#set-relay').addEventListener('change', (e) => setSetting('relay', e.target.v
 $('#set-padmode').addEventListener('change', (e) => { setSetting('padMode', e.target.value); Pad.setMode(e.target.value); });
 $('#set-landbig').addEventListener('change', (e) => { setSetting('landBig', e.target.checked); document.body.classList.toggle('land-big', e.target.checked); if (Player.game) Player.layout(); });
 $('#set-tapwalk').addEventListener('change', (e) => { setSetting('tapWalk', e.target.checked); TapWalk.set(e.target.checked); toast(e.target.checked ? 'Tap to walk and select on' : 'Tap to walk and select off'); });
+$('#set-k3log').addEventListener('change', (e) => setSetting('k3log', e.target.checked));
 $('#set-frameskip').addEventListener('change', (e) => { setSetting('frameSkip', e.target.checked); if (Player.game && Player.game.system === 'nds') Player.dsSkip = e.target.checked; if (P3.on && P3.w) P3.w.postMessage({ t: 'skip', on: e.target.checked }); });
 $('#set-haptic').addEventListener('change', (e) => { setSetting('click', e.target.checked); Pad.click = e.target.checked; });
 $('#file-bios').addEventListener('change', async (e) => {
@@ -1695,6 +1698,7 @@ $('#settings-sheet').addEventListener('click', async (e) => {
   const act = e.target.dataset && e.target.dataset.act; if (!act) return;
   if (act === 'close') closeSheets();
   else if (act === 'clear-ctrkeys') { await DB.del('settings', 'ctr-keys'); $('#ctrkeys-status').textContent = 'Not set: encrypted 3DS games can\'t start.'; }
+  else if (act === 'share-k3log') { const l = await setting('k3log-last', null); if (l) SpeedLog.share(l.name, l.txt); else toast('No speed log yet', 2000); }
   else if (act === 'clear-bios') { await DB.del('settings', 'gba-bios'); $('#bios-status').textContent = 'Not set: the built-in replacement is used.'; }
   else if (act === 'backup') await backupAll();
 });
@@ -1912,13 +1916,14 @@ const P3 = {
     Player.layout();
     Audio.clear();
     toast('Starting ' + game.name + '… (the first start takes a while)', 6000);
+    await SpeedLog.begin(game);
     this.worker().postMessage({ t: 'start', skip: await setting('frameSkip', true), file: src.file, parts: src.parts, partSize: src.partSize, size: src.size, keys, user: [...this.files].map(([p, d]) => ({ p, d })) });
     this.loop();
   },
   msg(m) {
     if (m.t === 'frame') {
       Player.img.data.set(new Uint8ClampedArray(m.px)); this.fresh = true; this.fps = m.fps;
-      this.showFps(m);
+      this.showFps(m); SpeedLog.frame(m);
       if (m.audio && Audio.enabled) Audio.push(this.resample(new Int16Array(m.audio)));
     } else if (m.t === 'save') {
       for (const f of m.files) this.files.set(f.p, f.d);
@@ -1938,7 +1943,8 @@ const P3 = {
       el.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 4px);left:8px;z-index:50;font:12px system-ui;color:#fff;background:#0008;padding:2px 6px;border-radius:6px;pointer-events:none';
       document.body.appendChild(el);
     }
-    el.textContent = Math.round(m.fps || 0) + ' fps' + (m.threads > 1 ? ' · ' + m.threads + ' cores' : '') + (m.skip ? ' · skip ' + m.skip : '');
+    el.textContent = Math.round(m.fps || 0) + ' fps' + (m.threads > 1 ? ' · ' + m.threads + ' cores' : '') + (m.skip ? ' · skip ' + m.skip : '') +
+      (SpeedLog.rows ? ' · ● log ' + Math.floor(SpeedLog.rows.length / 60) + ':' + String(SpeedLog.rows.length % 60).padStart(2, '0') : '');
   },
   loop() {
     const step = () => {
@@ -1947,7 +1953,7 @@ const P3 = {
       const k = Pad.poll();
       const key = k | (this.touch << 20) | (this.tx << 21);
       if (key !== this.sentKeys || this.ty !== this.sentY) { this.sentKeys = key; this.sentY = this.ty; this.w.postMessage({ t: 'input', k, touch: this.touch, x: this.tx, y: this.ty }); }
-      if (this.fresh) { this.fresh = false; Player.blit(); }
+      if (this.fresh) { this.fresh = false; Player.blit(); SpeedLog.drew(); }
     };
     this.raf = requestAnimationFrame(step);
   },
@@ -1970,6 +1976,7 @@ const P3 = {
   async quit() {
     if (!this.on) return;
     this.on = false; cancelAnimationFrame(this.raf);
+    SpeedLog.finish(false);
     const fe = document.getElementById('k3fps'); if (fe) fe.remove();
     if (this.w) {
       await new Promise((res) => { const w = this.w, t = setTimeout(res, 3000); w.onmessage = (e) => { this.msg(e.data); if (e.data.t === 'closed') { clearTimeout(t); res(); } }; w.postMessage({ t: 'quit' }); });
@@ -1978,6 +1985,75 @@ const P3 = {
     Player.game = null; this.game = null;
     $('#player').classList.add('hidden'); $('#library').classList.remove('hidden');
     Library.render();
+  },
+};
+
+// ------------------------------------------------------------------ 3DS speed log (Settings, off by default)
+// Records one line a second for 10 minutes of 3DS play: speed, emulation time per frame, skip level, cores,
+// memory, and how often the phone drew. Kept on this phone; "Share" sends the file to Files, Mail, etc.
+const SpeedLog = {
+  LEN: 600, rows: null, t0: 0, draws: 0, got: 0, info: null,
+  async begin(game) {
+    this.rows = null;
+    if (!(await setting('k3log', false))) return;
+    const n = navigator, sc = window.screen || {};
+    let batt = '';
+    try { if (n.getBattery) { const b = await n.getBattery(); batt = Math.round(b.level * 100) + '%' + (b.charging ? ' charging' : ''); } } catch (_) { /* none */ }
+    this.info = {
+      app: APP_VERSION, game: game.name, started: new Date().toISOString(), ua: n.userAgent, cpus: n.hardwareConcurrency || '?',
+      ramGB: n.deviceMemory || '?', screen: (sc.width || '?') + 'x' + (sc.height || '?') + ' @' + (window.devicePixelRatio || 1),
+      isolated: !!window.crossOriginIsolated, frameSkip: await setting('frameSkip', true), battery: batt || '?',
+    };
+    this.rows = []; this.t0 = performance.now(); this.draws = 0; this.got = 0;
+    toast('Speed log: recording 10 minutes of play', 2500);
+  },
+  frame(m) {
+    if (!this.rows) return;
+    this.got++;
+    if (!m.st) return;
+    const st = m.st, mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : '';
+    this.rows.push([((performance.now() - this.t0) / 1000).toFixed(1), st.fps.toFixed(1), st.emuAvg.toFixed(2), st.emuMax.toFixed(1),
+      st.skip, st.threads, st.mt ? 1 : 0, Math.round(st.heapMB), mem, this.got, this.draws, document.hidden ? 1 : 0]);
+    this.got = 0; this.draws = 0;
+    if (this.rows.length >= this.LEN) this.finish(true);
+  },
+  drew() { if (this.rows) this.draws++; },
+  text() {
+    const r = this.rows, f = r.map((x) => +x[1]).sort((a, b) => a - b), q = (p) => f.length ? f[Math.min(f.length - 1, Math.floor(p * f.length))] : 0;
+    const skips = [0, 1, 2].map((k) => r.length ? Math.round(100 * r.filter((x) => x[4] === k).length / r.length) : 0);
+    const head = Object.entries(this.info).map(([k, v]) => '# ' + k + ': ' + v);
+    head.push('# seconds logged: ' + r.length, '# fps median ' + q(0.5) + ', low 10% ' + q(0.1) + ', high ' + q(0.99) + ' (a real 3DS = 60)',
+      '# time at skip 0/1/2: ' + skips.join('% / ') + '%',
+      '# columns: t s | fps (game frames/s) | emu ms avg | emu ms max | skip | cores | threaded core | wasm MB | js MB | pictures got | pictures drawn | app hidden');
+    return head.join('\n') + '\nt,fps,emu_ms,emu_ms_max,skip,cores,mt,wasm_mb,js_mb,got,drawn,hidden\n' + r.map((x) => x.join(',')).join('\n') + '\n';
+  },
+  async finish(full) {
+    if (!this.rows) return;
+    const r = this.rows; this.rows = null;
+    if (r.length < 10) return;
+    this.rows = r; const txt = this.text(); this.rows = null;
+    const name = 'kestrel-3ds-speed-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.txt';
+    await setSetting('k3log-last', { name, txt });
+    $('#k3log-status').textContent = 'Last log: ' + name;
+    this.offer(name, txt, 'Speed log ready (' + Math.max(1, Math.round(r.length / 60)) + ' min)');
+  },
+  // sharing needs a tap, so it is a button in a small box
+  offer(name, txt, msg) {
+    const bg = document.createElement('div');
+    bg.style.cssText = 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);transform:translateX(-50%);z-index:9998;background:#1c1f28;color:#e8eaf0;border-radius:12px;padding:10px 12px;font:15px system-ui;display:flex;gap:10px;align-items:center;box-shadow:0 4px 18px #0008';
+    bg.innerHTML = '<span style="white-space:nowrap"></span><button style="background:#3a6fd8;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700">Share</button><button style="background:none;border:0;color:#9aa3b5;font-size:18px">✕</button>';
+    bg.querySelector('span').textContent = msg;
+    const [sh, x] = bg.querySelectorAll('button');
+    sh.onclick = () => { this.share(name, txt); bg.remove(); };
+    x.onclick = () => bg.remove();
+    document.body.appendChild(bg);
+    setTimeout(() => bg.remove(), 30000);
+  },
+  async share(name, txt) {
+    const file = new File([txt], name, { type: 'text/plain' });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
   },
 };
 

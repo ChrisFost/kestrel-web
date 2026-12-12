@@ -107,6 +107,7 @@ struct Assist::Impl {
     std::vector<std::array<uint8_t, 3>> pairs;  // tileset, t1, t2
     std::map<int, std::vector<std::pair<int, int>>> hidden;   // map -> hidden event spots (x, y): PCs, trash cans, hidden items...
     void find_hidden_events();
+    void load_names();
     int type_eff[32][32];
     struct Mon { int dex = 0, hp = 0, atk = 0, def = 0, spd = 0, spc = 0, t1 = 0, t2 = 0, catchr = 0, growth = 0, l1[4] = {0, 0, 0, 0}; } mons[256];
     struct Move { int power = 0, type = 0, acc = 0, pp = 0, effect = 0; } moves[256];
@@ -206,13 +207,44 @@ void Assist::Impl::find_hidden_events() {
     }
 }
 
+// names: PureRGB tables, or the game's own name lists (original Red/Blue/Yellow)
+static std::string g1_title(const std::string& up) {   // "NIDORAN♂" style upper case -> "Nidoran M"
+    std::string o; bool start = true;
+    for (char c : up) { if (c >= 'A' && c <= 'Z') { o += start ? c : char(c - 'A' + 'a'); start = false; } else { o += c; start = c == ' ' || c == '-' || c == '.'; } }
+    return o;
+}
+void Assist::Impl::load_names() {
+    static std::vector<std::string> store; store.clear(); store.reserve(3 * 256);
+    for (int i = 0; i < 256; i++) { kSpecies[i] = kSpeciesPure[i]; kMoves[i] = kMovesPure[i]; kItems[i] = kItemsPure[i]; }
+    if (!kRMonsterNames) return;
+    auto txt = [&](int bank, uint16_t a, int max, uint16_t* end) {
+        std::string s; int i = 0;
+        for (; i < max; i++) {
+            uint8_t c = r8(bank, (uint16_t)(a + i)); if (c == 0x50) { i++; break; }
+            if (c >= 0x80 && c <= 0x99) s += char('A' + c - 0x80); else if (c >= 0xA0 && c <= 0xB9) s += char('a' + c - 0xA0);
+            else if (c >= 0xF6) s += char('0' + c - 0xF6); else if (c == 0x7F) s += ' '; else if (c == 0xBA) s += "\xC3\xA9";
+            else if (c == 0xE3) s += '-'; else if (c == 0xE8 || c == 0xF2) s += '.'; else if (c == 0xEF) s += " M"; else if (c == 0xF5) s += " F"; else if (c == 0xE0) s += '\'';
+        }
+        if (end) *end = (uint16_t)(a + i);
+        return g1_title(s);
+    };
+    for (int i = 1; i < 191; i++) { store.push_back(txt(kRMonsterNames >> 16, (uint16_t)((kRMonsterNames & 0xFFFF) + (i - 1) * 10), 10, nullptr)); kSpecies[i] = store.back().c_str(); }
+    for (int i = 191; i < 256; i++) kSpecies[i] = "";
+    uint16_t a = kRMoveNames & 0xFFFF;
+    for (int i = 1; i < 166; i++) { store.push_back(txt(kRMoveNames >> 16, a, 20, &a)); kMoves[i] = store.back().c_str(); }
+    for (int i = 166; i < 256; i++) kMoves[i] = "";
+    a = kRItemNames & 0xFFFF;
+    for (int i = 1; i < 0x54; i++) { store.push_back(txt(kRItemNames >> 16, a, 20, &a)); kItems[i] = store.back().c_str(); }
+}
+
 void Assist::Impl::load_static() {
+    load_names();
     find_hidden_events();
     // maps
     for (int m = 0; m < 248; m++) {
         MapInfo& mi = maps[m];
         int bank = rl(kRMapHeaderBanks, m);
-        uint16_t hp = r16(0, (uint16_t)((kRMapHeaderPointers & 0xFFFF) + 2 * m));
+        uint16_t hp = r16(kRMapHeaderPointers >> 16, (uint16_t)((kRMapHeaderPointers & 0xFFFF) + 2 * m));
         if (bank == 0 || bank > 0x7F || hp < 0x4000 || hp >= 0x8000) continue;
         mi.bank = bank;
         mi.tileset = r8(bank, hp);
@@ -271,7 +303,7 @@ void Assist::Impl::load_static() {
     for (int s = 1; s < 256; s++) {
         int dex = rl(kRPokedexOrder, s - 1);
         if (dex < 1 || dex > 151) continue;
-        uint32_t base = kRBaseStats + (uint32_t)(dex - 1) * 35;
+        uint32_t base = dex == 151 && S1.mew_base_stats ? S1.mew_base_stats : kRBaseStats + (uint32_t)(dex - 1) * S1.base_stats_size;
         if (rl(base) != dex) continue;
         Mon& m = mons[s]; m.dex = dex;
         m.hp = rl(base, 1); m.atk = rl(base, 2); m.def = rl(base, 3); m.spd = rl(base, 4); m.spc = rl(base, 5);
@@ -499,7 +531,14 @@ bool Assist::attach(gb::GameBoy& g) {
     std::string key = t + "-" + b;
     int var = -1;
     for (auto& k : kKeys) if (key == k.key) var = k.variant;
-    if (var < 0) return false;
+    S1 = kSyms_pure;
+    if (var < 0) {   // the original games: same code, their own addresses (pret disassembly symbols)
+        if (t == "POKEMON RED") S1 = kSyms_red; else if (t == "POKEMON BLUE") S1 = kSyms_blue; else if (t == "POKEMON YELLOW") S1 = kSyms_yellow; else return false;
+        // sanity: the map header table must look right, or this is a hack we don't know
+        auto r8 = [&](uint32_t lab, int off) { size_t o = (lab >> 16) * 0x4000 + ((lab & 0xFFFF) - ((lab >> 16) ? 0x4000 : 0)) + off; return o < rom.size() ? rom[o] : 0xFF; };
+        if (r8(kRMapHeaderBanks, 0) == 0 || r8(kRMapHeaderBanks, 0) > 0x7F || r8(kRTilesets, 0) == 0) return false;
+        var = 2;
+    }
     delete d_; d_ = new Impl;
     d_->rom = rom;
     d_->load_static();
@@ -551,7 +590,7 @@ void Assist::update(gb::GameBoy& g) {
             bool sp = is_special(m);
             int a = sp ? st16(A + 23) : st16(A + 17), d = sp ? st16(Dd + 23) : st16(Dd + 19);
             // Reflect / Light Screen on the defender
-            int scr = g.peek(player_attacks ? 0xD069 : 0xD064);
+            int scr = g.peek(player_attacks ? kwEnemyBattleStatus3 : kwPlayerBattleStatus3);
             int dd_screen = d * (((!sp && (scr & 4)) || (sp && (scr & 2))) ? 2 : 1);
             int lv = g.peek(A + 14);
             int at1 = g.peek(A + 5), at2 = g.peek(A + 6), dt1 = g.peek(Dd + 5), dt2 = g.peek(Dd + 6);
@@ -584,7 +623,7 @@ void Assist::update(gb::GameBoy& g) {
             int sel = -1;
             for (int i = 20 * 7; i < 20 * 12 - 4; i++)
                 if (g.peek(kwTileMap + i) == 0x93 && g.peek(kwTileMap + i + 1) == 0x98 && g.peek(kwTileMap + i + 2) == 0x8F && g.peek(kwTileMap + i + 3) == 0x84) {
-                    sel = (int)g.peek(0xCC26) - 1; // move menu item 0 is a hidden header row
+                    sel = (int)g.peek(kwCurrentMenuItem) - 1; // move menu item 0 is a hidden header row
                     for (int r = 13; r <= 16; r++) for (int c = 0; c < 20; c++) if (g.peek(kwTileMap + r * 20 + c) == 0xED) { sel = r - 13; r = 99; break; }
                     break; }
             size_t card_from = bp.lines.size();
@@ -829,11 +868,16 @@ void Assist::update(gb::GameBoy& g) {
     const MapInfo& M = D.maps[map];
     int ns = std::min<int>(15, g.peek(kwNumSprites));
     std::vector<std::array<int, 4>> live_objs; // slot, x, y, picture
-    bool extra = (g.peek(kwEventFlags + kEventExtraToggleable / 8) >> (kEventExtraToggleable % 8)) & 1;
+    bool extra = kEventExtraToggleable >= 0 && ((g.peek(kwEventFlags + kEventExtraToggleable / 8) >> (kEventExtraToggleable % 8)) & 1);
     for (int n = 1; n <= ns; n++) {
         int pic = g.peek(kwSpriteStateData1 + n * 16);
         if (!pic) continue;
-        int ti = g.peek(kwSpriteToggleableObjectIndices + n);
+        int ti = 0xFF;
+        if (!S1.toggle_pairs) ti = g.peek(kwSpriteToggleableObjectIndices + n);
+        else for (int k = 0; k < 17; k++) {   // (sprite slot, toggle id) pairs ending in 0xFF
+            int sl = g.peek(kwSpriteToggleableObjectIndices + 2 * k); if (sl == 0xFF) break;
+            if (sl == n) { ti = g.peek(kwSpriteToggleableObjectIndices + 2 * k + 1); break; }
+        }
         if (ti != 0xFF) {
             uint16_t fa = extra ? kwExtraToggleableObjectFlags : kwToggleableObjectFlags;
             if ((g.peek(fa + ti / 8) >> (ti % 8)) & 1) continue; // hidden
@@ -1078,7 +1122,7 @@ void Assist::update(gb::GameBoy& g) {
 
     // ---------------- overlay camera
     overlay_.clear(); overlay_ok_ = false;
-    int walk = g.peek(0xCFC5);
+    int walk = g.peek(kwWalkCounter);
     int scx = g.peek(0xFF43), scy = g.peek(0xFF42);
     if (walk == 0 || !D.anchored || D.anchor_map != map) {
         if (walk == 0) { D.anchor_cam_x = (D.x - 4) * 16; D.anchor_cam_y = (D.y - 4) * 16; D.anchor_scx = scx; D.anchor_scy = scy; D.anchor_map = map; D.anchored = true; }
@@ -1175,13 +1219,14 @@ std::string Assist::json() const {
 // of the game as it is right now, and copy edited blocks back.
 namespace {
 struct Block { uint32_t sram; uint16_t wram; uint16_t len; bool back; };
-const Block kBlocks[] = {
-    {0x2598, 0xD160, 11, true},       // sPlayerName  <- wPlayerName
-    {0x25A3, 0xD2FF, 0x789, true},    // sMainData    <- wMainDataStart..wMainDataEnd
-    {0x2D2C, 0xC100, 0x200, false},   // sSpriteData  <- wSpriteDataStart (image only)
-    {0x2F2C, 0xD16B, 0x194, true},    // sPartyData   <- wPartyDataStart..wPartyDataEnd
-    {0x30C0, 0xDA88, 0x462, true},    // sCurBoxData  <- wBoxDataStart..wBoxDataEnd
-};
+#define kBlocks live_blocks()
+std::array<Block, 5> live_blocks() { return {{
+    {0x2598, kwPlayerName, 11, true},         // sPlayerName  <- wPlayerName
+    {0x25A3, kwMainDataStart, 0x789, true},   // sMainData    <- wMainDataStart..wMainDataEnd
+    {0x2D2C, kwSpriteStateData1, 0x200, false}, // sSpriteData <- wSpriteDataStart (image only)
+    {0x2F2C, kwPartyDataStart, 0x194, true},  // sPartyData   <- wPartyDataStart..wPartyDataEnd
+    {0x30C0, kwBoxDataStart, 0x462, true},    // sCurBoxData  <- wBoxDataStart..wBoxDataEnd
+}}; }
 }
 
 std::vector<uint8_t> Assist::live_image(gb::GameBoy& g) const {
@@ -1234,7 +1279,7 @@ std::string Assist::editor_data_json() const {
     for (int i = 1; i < 256; i++) { if (!kItems[i] || !*kItems[i]) continue; o += (first ? "" : ",") + fmt("\"%d\":\"", i) + up(kItems[i]) + "\""; first = false; }
     o += "},\"types\":{"; first = true;
     for (int i = 0; i < 32; i++) { if (!kTypes[i] || !*kTypes[i]) continue; o += (first ? "" : ",") + fmt("\"%d\":\"", i) + up(kTypes[i]) + "\""; first = false; }
-    o += "},\"game\":\"" + jesc(std::string(variant_ == 1 ? "Kestrel Blue" : "PureBlue")) + "\"}";
+    o += "},\"game\":\"" + jesc(std::string(variant_ == 1 ? "Kestrel Blue" : variant_ == 0 ? "PureBlue" : S1.f_kRMapHeaderPointers == kSyms_yellow.f_kRMapHeaderPointers ? "Pokemon Yellow" : "Pokemon Red/Blue")) + "\"}";
     return o;
 }
 
@@ -1259,7 +1304,6 @@ std::string Assist::debug(int m) const {
 // ---------------------------------------------------------------- tap / click to walk
 namespace gen1 {
 namespace {
-const uint16_t kwWalkCounter = 0xCFC5, kwJoyIgnore = 0xCD6B, kwStatusFlags5 = 0xD730, kwPlayerFacing = 0xC109;
 const uint8_t kBtnRight = 0x01, kBtnLeft = 0x02, kBtnUp = 0x04, kBtnDown = 0x08; // gb::Btn* d-pad bits
 const int kDX4[4] = {0, 0, -1, 1}, kDY4[4] = {1, -1, 0, 0};
 bool text_or_menu(gb::GameBoy& g) {
@@ -1507,8 +1551,9 @@ uint8_t Assist::mac_buttons(gb::GameBoy& g) {
     }
     case 5: { // menu script
         if (M.step >= M.steps.size() && M.act == 99) { // tossed: close "Threw away ..." and stay in the bag
-            if (++M.calm == 45) { M.key = kBtnA; M.left = 3; return kBtnA; }
-            if (M.calm > 60) finish("");
+            ++M.calm;
+            if (M.presses == 0 && M.calm >= 8 && (g.peek(kwTileMap + 16 * 20 + 18) == 0xEE || M.calm > 300)) { M.presses = 1; M.calm = 0; M.key = kBtnA; M.left = 3; return kBtnA; }
+            if (M.presses && M.calm > 15) finish("");
             return 0;
         }
         if (M.step >= M.steps.size()) { // wait for the menus to close and the move to play
@@ -1516,8 +1561,12 @@ uint8_t Assist::mac_buttons(gb::GameBoy& g) {
             return 0;
         }
         auto& st = M.steps[M.step];
-        if (st.first == 6) { // text waiting for A (▼): let it print, then A
-            if (++M.calm < 40) return 0;
+        if (st.first == 6) { // text waiting for A (▼): let it print (any text speed), then A
+            ++M.calm;
+            bool prompt = g.peek(kwTileMap + 16 * 20 + 18) == 0xEE;   // the ▼ in the text box corner
+            int c, r; bool yes_up = find_cursor(g, c, r) && find_word(g, "YES", c + 1) >= 0;
+            if (yes_up) { M.step++; M.sphase = 0; M.calm = 0; return 0; }   // no prompt in this version: on to YES
+            if ((!prompt || M.calm < 8) && M.calm < 300) return 0;
             M.step++; M.sphase = 0; M.calm = 0; M.key = kBtnA; M.left = 3; M.wait = 12; return kBtnA;
         }
         if (st.first == 5) { // "how many?": Down from 1 wraps to all of them, then A
