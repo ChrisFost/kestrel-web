@@ -29,6 +29,7 @@ const Gen1Save = (() => {
   function initPack(D) {
     if (Pack.D === D || typeof LEGEND_PACK === 'undefined' || !D || !D.species) return Pack;
     Pack.D = D; Pack.list = []; Pack.byKey = {}; Pack.byId = {};
+    if (Object.values(D.species).some((s) => s.dex > 151)) return Pack; // Merlin Blue: the legendaries are real species there
     const spByName = {}, mvByName = {};
     Object.keys(D.species).map(Number).sort((a, b) => a - b).forEach((id) => { const k = norm(D.species[id].name); if (!(k in spByName)) spByName[k] = id; });
     Object.keys(D.moves).forEach((id) => { mvByName[norm(D.moves[id].name)] = +id; });
@@ -40,6 +41,10 @@ const Gen1Save = (() => {
     return Pack;
   }
   const legendOf = (m) => (m && m.catch !== undefined) ? Pack.byKey[(+m.species) + ':' + (+m.catch)] || null : null;
+  // Hand-set final stats. Merlin Blue keeps them for good: a tag in the catch-rate byte says that the five stat exp
+  // words ARE the stats. Other games only take them until they work the stats out again (level-up, PC box, next Apply).
+  const cl999 = (v) => Math.max(1, Math.min(999, Math.round(+v) || 1));
+  const setStats = (D, m) => (D && D.stat_tag && +m.catch === D.stat_tag) ? K5.map((k) => cl999(m.statexp[k])) : (m.once ? m.once.map(cl999) : null);
   const maxPP = (D, mv, ups) => (!mv || !D.moves[mv]) ? 0 : Math.min(61, D.moves[mv].pp + Math.floor(D.moves[mv].pp / 5) * ups);
 
   class Save {
@@ -75,7 +80,7 @@ const Gen1Save = (() => {
       let exp = +(m.exp || 0);
       if (info) { const lo = expFor(info.growth, level), hi = level < 100 ? expFor(info.growth, level + 1) - 1 : lo; if (exp < lo || exp > hi) exp = lo; }
       exp = Math.max(0, Math.min(0xFFFFFF, exp));
-      const stats = info ? calcStats(D, sp, level, dvs, se, L ? L.gen1_base : null) : (m.stats || [1, 1, 1, 1, 1]);
+      const stats = setStats(D, m) || (info ? calcStats(D, sp, level, dvs, se, L ? L.gen1_base : null) : (m.stats || [1, 1, 1, 1, 1]));
       let hp = m.hp === undefined ? stats[0] : +m.hp; if (fullHeal || hp > stats[0]) hp = stats[0];
       const moves = [...m.moves, 0, 0, 0, 0].slice(0, 4).map((x) => (+x) & 0xFF);
       const ppups = [...(m.ppups || []), 0, 0, 0, 0].slice(0, 4).map((x) => Math.max(0, Math.min(3, +x)));
@@ -152,5 +157,5 @@ const Gen1Save = (() => {
       this.fixChecksums();
     }
   }
-  return { Save, calcStats, expFor, maxPP, OFF, initPack, legendOf, Pack };
+  return { Save, calcStats, expFor, maxPP, OFF, initPack, legendOf, Pack, setStats };
 })();
