@@ -109,6 +109,7 @@ const KBattle = (() => {
   const fxOf = (m) => (!(CUR && CUR.pure === false) && m.name in PFX ? PFX[m.name] : FX[m.name]) || {};
   const isSelfMove = (m) => { const f = fxOf(m); return !!(f.self || f.heal || f.rest || f.screen || f.sub || f.mist || f.focus || f.splash || f.conversion || f.haze || f.metronome || f.bide); };
   const targetKind = (m) => ALL_ADJ.has(m.name) ? 'alladj' : ALL_FOES.has(m.name) ? 'allfoes' : isSelfMove(m) ? 'self' : 'single';
+  const setSpecial = (names) => { SPECIAL.clear(); names.forEach((n) => n && SPECIAL.add(n)); };
   const CLASSIC_SPECIAL = new Set(['FIRE', 'WATER', 'GRASS', 'ELECTRIC', 'PSYCHIC', 'ICE', 'DRAGON', 'TRI', 'MAGMA', 'FLOATING']);
   const catFor = (m, split) => !m.power && !fxOf(m).fixed && !fxOf(m).ohko ? 'status' : (split === false ? CLASSIC_SPECIAL.has(normType(m.type)) : SPECIAL.has(m.name)) ? 'special' : 'physical';
   const category = (m) => !m.power && !fxOf(m).fixed && !fxOf(m).ohko ? 'status'
@@ -664,6 +665,6 @@ const KBattle = (() => {
     return v;
   }
 
-  return { describe, catFor, create, step, requests, bench, usableMoves, aiChoose, monAt, effectiveness, category, targetKind, normType, fxOf, alive, estDamagePct, rngFrom };
+  return { describe, setSpecial, catFor, create, step, requests, bench, usableMoves, aiChoose, monAt, effectiveness, category, targetKind, normType, fxOf, alive, estDamagePct, rngFrom };
 })();
 if (typeof module !== 'undefined') module.exports = KBattle;

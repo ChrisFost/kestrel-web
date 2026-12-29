@@ -299,14 +299,14 @@ function render() {
   } else if (TAB === 'party') {
     m.innerHTML = `<div class="panel"><div class="row"><b>Party (${S.party.length}/6)</b>
       <button onclick="addMon('party')" ${S.party.length>=6?'disabled':''}>+ Add Pokémon</button>
-      <button onclick="addLegend('party')" ${S.party.length>=6?'disabled':''}>+ Add legendary</button></div>
+      <button ${Gen1Save.Pack.list.length?'':'hidden'} onclick="addLegend('party')" ${S.party.length>=6?'disabled':''}>+ Add legendary</button></div>
       <div class="grid">${S.party.map((p,i) => monCard(p,'party',i)).join('')}</div></div>`;
   } else if (TAB === 'boxes') {
     const box = S.boxes[BOX];
     m.innerHTML = `<div class="panel"><div class="row">
       <select onchange="BOX=+this.value;render()">${S.boxes.map((b,i) => `<option value="${i}" ${i===BOX?'selected':''}>Box ${i+1} (${b.length}/20)${i===S.current_box?' - current':''}</option>`).join('')}</select>
       <button onclick="addMon('box')" ${box.length>=20?'disabled':''}>+ Add Pokémon</button>
-      <button onclick="addLegend('box')" ${box.length>=20?'disabled':''}>+ Add legendary</button></div>
+      <button ${Gen1Save.Pack.list.length?'':'hidden'} onclick="addLegend('box')" ${box.length>=20?'disabled':''}>+ Add legendary</button></div>
       <div class="grid">${box.map((p,i) => monCard(p,'box',i)).join('')}</div></div>`;
   } else if (TAB === 'bag' || TAB === 'pc') {
     const key = TAB === 'bag' ? 'bag' : 'pc_items', cap = TAB === 'bag' ? Gen1Save.OFF.bag_capacity : Gen1Save.OFF.pc_capacity;
@@ -353,9 +353,11 @@ function editMon(where, i) {
 function drawEditor() {
   const m = ED.m, sp = D.species[m.species], L = legendOf(m);
   const st = sp ? calcStats(m.species, m.level, m.dvs, m.statexp, L) : [0,0,0,0,0];
+  const fixed = Gen1Save.setStats(D, m), keeps = !!D.stat_tag; if (fixed) st.splice(0, 5, ...fixed);
+  const inBox = ED.where !== 'party';
   const hpdv = ((m.dvs.atk&1)<<3)|((m.dvs.def&1)<<2)|((m.dvs.spd&1)<<1)|(m.dvs.spc&1);
   const dvIn = k => `<input type="number" min="0" max="15" value="${m.dvs[k]}" onchange="ED.m.dvs.${k}=Math.max(0,Math.min(15,+this.value));drawEditor()">`;
-  const seIn = k => `<input type="number" min="0" max="65535" value="${m.statexp[k]}" onchange="ED.m.statexp.${k}=Math.max(0,Math.min(65535,+this.value));drawEditor()">`;
+  const seIn = k => fixed && keeps ? '<span class="dim">-</span>' : `<input type="number" min="0" max="65535" value="${m.statexp[k]}" onchange="ED.m.statexp.${k}=Math.max(0,Math.min(65535,+this.value));drawEditor()">`;
   const others = ED.where === 'party' ? S.boxes.map((b,j) => `<option value="${j}">Box ${j+1} (${b.length}/20)</option>`).join('') : '';
   $('#dlgbody').innerHTML = `
     <div class="row"><h2 style="margin:0">${esc(m.nick)}</h2><span class="dim">${L?esc(L.name)+' · looks like '+esc(sp.name):sp?esc(sp.name):''}</span></div>
@@ -369,13 +371,14 @@ function drawEditor() {
       <label class="f">HP<input type="number" min="0" max="999" value="${Math.min(m.hp, st[0])}" onchange="ED.m.hp=Math.max(0,+this.value)"></label>
     </div>
     <table class="stats"><tr><th></th><th>HP</th><th>Atk</th><th>Def</th><th>Spd</th><th>Spc</th><th></th></tr>
-      <tr><td>DVs</td><td class="dim">${hpdv}</td><td>${dvIn('atk')}</td><td>${dvIn('def')}</td><td>${dvIn('spd')}</td><td>${dvIn('spc')}</td>
+      <tr><td title="Individual values, 0 to 15 in Gen 1">IVs (DVs)</td><td class="dim">${hpdv}</td><td>${dvIn('atk')}</td><td>${dvIn('def')}</td><td>${dvIn('spd')}</td><td>${dvIn('spc')}</td>
         <td><button onclick="setDV(0)">All 0</button> <button onclick="setDV(15)">All 15</button></td></tr>
-      <tr><td>Stat exp</td><td>${seIn('hp')}</td><td>${seIn('atk')}</td><td>${seIn('def')}</td><td>${seIn('spd')}</td><td>${seIn('spc')}</td>
-        <td><button onclick="setSE(0)">All 0</button> <button onclick="setSE(65535)">Max</button></td></tr>
-      <tr><td>Stats</td>${st.map(v => `<td><b>${v}</b></td>`).join('')}<td class="dim">computed on write</td></tr>
+      <tr><td title="Effort values, 0 to 65535 in Gen 1">EVs (stat exp)</td><td>${seIn('hp')}</td><td>${seIn('atk')}</td><td>${seIn('def')}</td><td>${seIn('spd')}</td><td>${seIn('spc')}</td>
+        <td><button onclick="setSE(0)" ${fixed&&keeps?'disabled':''}>All 0</button> <button onclick="setSE(65535)" ${fixed&&keeps?'disabled':''}>Max</button></td></tr>
+      <tr><td>Final stats</td>${st.map((v,i) => `<td><input type="number" min="1" max="999" value="${v}" ${inBox&&!keeps?'disabled':''} style="font-weight:700" onchange="setFinal(${i},+this.value)"></td>`).join('')}
+        <td><button onclick="setFinal(-1,999)" ${inBox&&!keeps?'disabled':''}>All 999</button> <button onclick="normalStats()" ${fixed?'':'disabled'}>Back to normal</button></td></tr>
     </table>
-    <p class="dim">HP DV comes from the other four (as in the real game).</p>
+    <p class="dim">HP's IV comes from the other four (as in the real game). ${fixed ? (keeps ? '<b>Final stats are set by hand.</b> They stay through level-ups, vitamins, evolution and the PC box, and take the place of EVs.' : '<b>Final stats are set by hand.</b> In this game they last until the Pokémon levels up, goes through a PC box, or you press Apply again later. Merlin Blue keeps them for good.') : 'Normally the game works the final stats out from level, IVs and EVs. Type over them to set your own, up to 999.'}</p>
     ${L ? legendBox(L) : ''}
     <h3>Moves</h3>
     ${[0,1,2,3].map(j => `<div class="row"><button class="pickbtn" onclick="openPicker('move', ${m.moves[j]||0}, v => {ED.m.moves[${j}]=v;ED.m.pp[${j}]=99;drawEditor()})">${esc(moveLabel(m.moves[j]))}</button>
@@ -401,7 +404,7 @@ function setSpecies(v) {
     if (autoNick) ED.m.nick = L.name;
     useLegendMoves(L, true);
   } else {
-    ED.m.species = +v; ED.m.catch = D.species[+v].catch; delete ED.m.legend;
+    ED.m.species = +v; if (!(D.stat_tag && +ED.m.catch === D.stat_tag)) ED.m.catch = D.species[+v].catch; delete ED.m.legend;
     if (autoNick) ED.m.nick = D.species[+v].name;
   }
   drawEditor();
@@ -417,6 +420,18 @@ function legendBox(L) {
     ${notes ? `<ul style="margin:6px 0 4px 18px;padding:0">${notes}</ul>` : ''}
     <div class="row"><button onclick="useLegendMoves(Gen1Save.Pack.byId['${L.id}'])">Use pack moves</button>
     <span class="dim">Uses ${esc(L.looks_like)}'s picture and cry. If the game recalculates its stats (level up, box), press Apply here again.</span></div></div>`;
+}
+function setFinal(i, v) { // hand-set stats
+  const m = ED.m, cur = Gen1Save.setStats(D, m) || calcStats(m.species, m.level, m.dvs, m.statexp, legendOf(m));
+  const next = cur.map((x, k) => i < 0 || i === k ? Math.max(1, Math.min(999, Math.round(v) || 1)) : x);
+  if (D.stat_tag) { m.catch = D.stat_tag; KEYS.forEach((k, j) => m.statexp[k] = next[j]); } else m.once = next;
+  m.stats = next;
+  m.hp = 999; drawEditor();
+}
+function normalStats() {
+  const m = ED.m; delete m.once;
+  if (D.stat_tag && +m.catch === D.stat_tag) { m.catch = (D.species[m.species] || {}).catch || 0; KEYS.forEach(k => m.statexp[k] = 0); }
+  m.hp = 999; drawEditor();
 }
 function setDV(v) { KEYS.slice(1).forEach(k => ED.m.dvs[k] = v); drawEditor(); }
 function setSE(v) { KEYS.forEach(k => ED.m.statexp[k] = v); drawEditor(); }

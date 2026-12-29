@@ -68,8 +68,11 @@ const KBUI = (() => {
   const BOOST_PHYS = ['SWORDS DANCE', 'SHARPEN', 'MEDITATE', 'BIDE'], BOOST_SPEC = ['AMNESIA', 'GROWTH', 'MEDITATE'];
   const STATUS_ANY = ['THUNDER WAVE', 'REST', 'RECOVER', 'HYPNOSIS', 'TOXIC', 'REFLECT', 'LIGHT SCREEN', 'SLEEP POWDER', 'AGILITY', 'SUBSTITUTE', 'SOFTBOILED', 'LEECH SEED', 'STUN SPORE', 'GLARE', 'CONFUSE RAY', 'WITHDRAW', 'LOVELY KISS', 'SPORE', 'SING'];
   const NO_RANDOM = ['SELFDESTRUCT', 'EXPLOSION', 'DREAM EATER', 'STRUGGLE', 'FISSURE', 'HORN DRILL', 'GUILLOTINE', 'SKY ATTACK'];
+  // Kestrel Blue and Merlin Blue: every move is physical or special on its own. PureBlue and the original games: by type.
+  const splitGame = () => { if (D && D.special) { KBattle.setSpecial(D.special.map((id) => (D.moves[id] || {}).name)); return true; } return !(D && /^(PureBlue|Pokemon )/.test(D.game || '')); };
+  const pureGame = () => !(D && /^(Merlin Blue|Pokemon )/.test(D.game || ''));
   function pickMoves(sp, types, rng, byName) {
-    const split = !(D && D.game === 'PureBlue');
+    const split = splitGame();
     const cat = (id) => KBattle.catFor({ ...D.moves[id], type: D.moves[id].type.replace('_TYPE', '') }, split);
     const st = sp.stats || [50, 50, 50, 50, 50], lean = st[1] > st[4] * 1.15 ? 'physical' : st[4] > st[1] * 1.15 ? 'special' : '';
     const all = Object.entries(D.moves).map(([id, m]) => [+id, m]).filter(([, m]) => m.name && !NO_RANDOM.includes(m.name));
@@ -220,10 +223,10 @@ const KBUI = (() => {
 
   // Rules that come from the player's game: physical/special rule and (with the ROM) its own type chart
   function gameRules() {
-    const split = !(D && D.game === 'PureBlue');
+    const split = splitGame();
     let chart = null;
     if (ROM) {
-      const A = chartAt(ROM); chart = {}; if (A < 0) return { split, chart: null, shift: ST.style === 'shift' };
+      const A = chartAt(ROM); chart = {}; if (A < 0) return { split, pure: pureGame(), chart: null, shift: ST.style === 'shift' };
       for (let i = 0; i < 200; i++) {
         const a = ROM[A + i * 3]; if (a === 0xFF) break;
         const d = ROM[A + i * 3 + 1], x = ROM[A + i * 3 + 2];
@@ -232,9 +235,9 @@ const KBUI = (() => {
       }
       if (Object.keys(chart).length < 10) chart = null;
     }
-    return { split, chart, shift: ST.style === 'shift' };
+    return { split, pure: pureGame(), chart, shift: ST.style === 'shift' };
   }
-  const rulesNote = () => D && D.game === 'PureBlue' ? 'PureBlue rules: physical or special goes by the move\'s type (classic).' : 'Kestrel Blue rules: each move is physical or special on its own (the split).';
+  const rulesNote = () => !splitGame() ? (D.game || 'Classic') + ' rules: physical or special goes by the move\'s type (classic).' : (D && D.game || 'Kestrel Blue') + ' rules: each move is physical or special on its own (the split).';
 
   // ---------- running a battle ----------
   let BT = null; // {B, mode:'ai'|'local'|'online', me, names, pending:[[],[]], teams, ai, net, preview}
@@ -258,7 +261,7 @@ const KBUI = (() => {
   function aiPreview(team, n) { return team.map((m, i) => [i, KEYS.reduce((a, k) => a + m.stats[k], 0)]).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]); }
   function launch(t1, t2) {
     const R = BT.rules || gameRules();
-    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, split: R.split, chart: R.chart, shift: !!R.shift, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
+    const B = KBattle.create({ seed: BT.seed, doubles: !!BT.fmt.doubles, split: R.split, pure: R.pure !== false, chart: R.chart, shift: !!R.shift, sides: [{ name: BT.names[0], team: t1 }, { name: BT.names[1], team: t2 }] });
     B.movePool = Object.values(D.moves).map((m) => ({ name: m.name, type: m.type.replace('_TYPE', ''), power: m.power, acc: m.acc || 100, pp: m.pp }));
     BT.B = B; BT.pending = [null, null]; BT.draft = [[], []]; BT.step = 0; BT.logPos = 0;
     BT.view = snapshot(B); BT.view.act = B.sides.map((s) => s.active.map(() => -1));
